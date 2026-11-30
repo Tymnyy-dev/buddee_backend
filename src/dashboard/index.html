@@ -25,6 +25,36 @@
       <input id="token" type="password" autocomplete="off" required>
       <button class="primary">Подключиться</button>
     </form>
+    <section id="pricing" class="panel pricing-panel" aria-labelledby="pricing-heading" hidden>
+      <div class="pricing-header">
+        <div>
+          <h2 id="pricing-heading">Статистика по времени симулятора</h2>
+          <p id="pricing-time" class="label" role="status"></p>
+        </div>
+        <button type="button" id="pricing-live" hidden>Следить за последним заказом</button>
+        <button type="button" id="pricing-refresh" hidden>Обновить</button>
+      </div>
+      <p id="pricing-status" role="status"></p>
+      <div class="pricing-grid" id="pricing-data" hidden>
+        <article>
+          <h3>Цены по маршруту</h3>
+          <label for="pricing-route">Зона отправления → зона назначения</label>
+          <select id="pricing-route"></select>
+          <div id="pricing-prices"></div>
+        </article>
+        <article>
+          <h3>Вероятности по ставкам</h3>
+          <p class="label">Ставка относительно цены пассажира и расстояние подачи</p>
+          <div id="pricing-bids" class="pricing-bids" tabindex="0" aria-label="Диапазоны ставок"></div>
+        </article>
+        <article>
+          <h3>Спрос и ожидание в зоне</h3>
+          <label for="pricing-zone">Зона</label>
+          <select id="pricing-zone"></select>
+          <div id="pricing-zone-stats"></div>
+        </article>
+      </div>
+    </section>
     <section id="shifts" class="panel shift-panel" aria-labelledby="shift-heading" hidden>
       <h2 id="shift-heading">Смены водителей</h2>
       <p id="shifts-empty" class="empty">Событий пока нет.</p>
@@ -57,7 +87,10 @@
       <div class="summary">
         <span class="badge" data-field="status"></span>
       </div>
-      <time class="label" data-field="date"></time>
+      <div class="order-time">
+        <time class="label" data-field="date"></time>
+        <button type="button" data-field="pricing" hidden>Статистика на это время</button>
+      </div>
       <dl class="result">
         <div><dt class="label">Начальная цена</dt><dd data-field="offered"></dd></div>
         <div><dt class="label">Итоговая цена</dt><dd data-field="final"></dd></div>

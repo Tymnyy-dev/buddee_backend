@@ -126,3 +126,31 @@ button:disabled { opacity: .55; cursor: default; }
   .summary { justify-content: start; }
   .result, .bid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+.pricing-panel { grid-column: 1 / -1; }
+.pricing-header { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; padding: 1rem 1.25rem; }
+.pricing-header > div { flex: 1 1 25rem; }
+.pricing-header p { margin: .35rem 0 0; }
+.pricing-header p:empty, #pricing-status:empty { display: none; }
+#pricing-status { margin: 0; padding: 0 1.25rem 1rem; color: var(--muted); }
+.pricing-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid var(--line); }
+.pricing-grid article { min-width: 0; padding: 1rem 1.25rem; }
+.pricing-grid article + article { border-left: 1px solid var(--line); }
+.pricing-grid h3 { margin: 0 0 .65rem; font-size: 1rem; }
+.pricing-grid p, .pricing-grid label, .pricing-grid small { color: var(--muted); font-size: .875rem; }
+.pricing-grid select { display: block; width: 100%; margin: .35rem 0 .75rem; text-overflow: ellipsis; }
+.pricing-metric { display: grid; grid-template-columns: 1fr auto; gap: .2rem .65rem; align-items: baseline; padding-block: .35rem; font-size: .875rem; }
+.pricing-metric strong { color: var(--accent); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pricing-metric meter { grid-column: 1 / -1; width: 100%; height: .65rem; accent-color: var(--accent); }
+.pricing-bids { max-height: 16rem; overflow-y: auto; }
+.pricing-bid { border-top: 1px solid var(--line); padding: .65rem .5rem .65rem 0; font-size: .875rem; }
+.order-time { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; }
+.order-time button { min-height: 2rem; padding: .25rem .6rem; font-size: .8rem; color: var(--accent); }
+
+@media (max-width: 900px) {
+  .pricing-grid { grid-template-columns: minmax(0, 1fr); }
+  .pricing-grid article + article { border-left: 0; border-top: 1px solid var(--line); }
+}
+.pricing-zone-metric { padding-block: .35rem; font-size: .875rem; }
+.pricing-zone-metric .pricing-metric { padding: .2rem .4rem; }
+.pricing-current-slot { border-radius: 6px; background: var(--inset); }
