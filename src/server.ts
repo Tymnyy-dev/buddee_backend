@@ -88,7 +88,7 @@ const assetFiles = [
 ] as const
 const assets = new Map<string, { body: Buffer; type: string }>(await Promise.all(
   assetFiles.map(async ([path, file, type]) => [
-    path, { body: await readFile(new URL(`../dashboard/${file}`, import.meta.url)), type }
+    path, { body: await readFile(new URL(`../src/dashboard/${file}`, import.meta.url)), type }
   ] as const)
 ))
 
