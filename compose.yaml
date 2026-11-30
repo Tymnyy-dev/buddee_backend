@@ -1,34 +1,22 @@
 services:
   backend:
     build: .
-    depends_on:
-      db:
-        condition: service_healthy
     env_file:
       - .env.example
       - path: .env
         required: false
     environment:
       REPLAY_DRIVER_KEY: "${REPLAY_DRIVER_KEY:-}"
-      DATABASE_URL: postgresql://buddee:buddee@db:5432/buddee
+      DATABASE_URL: "postgresql://${DB_USER:-buddee_backend}:${DB_PASSWORD:?Set DB_PASSWORD in .env}@postgres:5432/buddee"
+      PRICING_SOURCE_DATABASE_URL: "postgresql://${DB_USER:-buddee_backend}:${DB_PASSWORD:?Set DB_PASSWORD in .env}@postgres:5432/buddee_sim"
       HOST: 0.0.0.0
       PORT: 8080
     ports:
       - "127.0.0.1:8080:8080"
+    networks:
+      - buddee
 
-  db:
-    image: postgres:17-bookworm
-    environment:
-      POSTGRES_DB: buddee
-      POSTGRES_USER: buddee
-      POSTGRES_PASSWORD: buddee
-    healthcheck:
-      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "buddee", "-d", "buddee"]
-      interval: 2s
-      timeout: 3s
-      retries: 15
-    volumes:
-      - postgres-data:/var/lib/postgresql/data
-
-volumes:
-  postgres-data:
+networks:
+  buddee:
+    external: true
+    name: "${BUDDEE_NETWORK:-buddee_shared}"

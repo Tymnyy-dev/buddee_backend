@@ -1,6 +1,38 @@
 CREATE TEMP TABLE training_window ON COMMIT DROP AS
 SELECT timestamp '2025-12-15 00:00:00' AS cutoff;
 
+CREATE TEMP TABLE timing_stats ON COMMIT DROP AS
+WITH order_times AS (
+    SELECT o.from_zone, o.to_zone,
+           (extract(isodow FROM o.created_ts) IN (6, 7))::integer AS day_type,
+           extract(hour FROM o.created_ts)::integer AS hour_slot,
+           CASE WHEN b.bid_ts >= o.created_ts AND b.accept_ts >= b.bid_ts AND b.pickup_s >= 0
+                THEN (extract(epoch FROM b.accept_ts - o.created_ts) + b.pickup_s) / 60 END AS pickup_min,
+           CASE WHEN o.trip_duration_s > 0 THEN o.trip_duration_s / 60.0 END AS trip_min
+    FROM buddee.orders o
+    CROSS JOIN training_window w
+    LEFT JOIN LATERAL (
+        SELECT b.bid_ts, b.accept_ts, b.pickup_s
+        FROM buddee.bids b
+        WHERE b.order_id = o.order_id AND b.accept_ts < w.cutoff
+        ORDER BY b.accept_ts, b.bid_ts, b.row_id
+        LIMIT 1
+    ) b ON o.to_zone IS NOT NULL
+    WHERE o.created_ts < w.cutoff AND o.from_zone IS NOT NULL
+)
+SELECT from_zone, to_zone, day_type, hour_slot, count(*) AS orders_count,
+       count(pickup_min) AS pickup_samples,
+       percentile_cont(0.5) WITHIN GROUP (ORDER BY pickup_min) AS pickup_min,
+       count(trip_min) AS trip_samples,
+       percentile_cont(0.5) WITHIN GROUP (ORDER BY trip_min) AS trip_min
+FROM order_times
+GROUP BY GROUPING SETS (
+    (from_zone, day_type, hour_slot),
+    (from_zone, to_zone, day_type, hour_slot),
+    (from_zone, to_zone, day_type)
+)
+HAVING GROUPING(to_zone) = 1 OR to_zone IS NOT NULL;
+
 CREATE TEMP TABLE training_orders ON COMMIT DROP AS
 WITH completions AS (
     SELECT b.order_id, min(b.done_ts) AS done_ts
@@ -103,28 +135,9 @@ WITH orders AS (
 ), bid_totals AS (
     SELECT from_zone, to_zone, day_type, hour_slot, count(*) AS bids_count
     FROM training_bids GROUP BY 1, 2, 3, 4
-), price_bins AS (
-    SELECT from_zone, to_zone, day_type, hour_slot, price_ratio, avg(bid_price) AS mean_bid,
-           count(*) FILTER (WHERE won)::numeric / count(*) AS win_probability,
-           count(*) FILTER (WHERE completed)::numeric / count(*) AS completion_probability
-    FROM training_bids WHERE eligible GROUP BY 1, 2, 3, 4, 5 HAVING count(*) >= 30
-), candidates AS (
-    SELECT *, lead(price_ratio) OVER route_prices AS premium_ratio,
-           count(*) OVER (PARTITION BY from_zone, to_zone, day_type, hour_slot) AS supported_prices
-    FROM price_bins
-    WINDOW route_prices AS (PARTITION BY from_zone, to_zone, day_type, hour_slot ORDER BY price_ratio)
-), best AS (
-    SELECT DISTINCT ON (from_zone, to_zone, day_type, hour_slot) *
-    FROM candidates WHERE supported_prices >= 2 AND completion_probability > 0
-    ORDER BY from_zone, to_zone, day_type, hour_slot, mean_bid * completion_probability DESC, price_ratio
 )
-SELECT route.from_zone, route.to_zone, route.day_type, route.hour_slot, coalesce(o.orders_count, 0) AS orders_count,
+SELECT from_zone, to_zone, day_type, hour_slot, coalesce(o.orders_count, 0) AS orders_count,
        coalesce(b.bids_count, 0) AS bids_count, coalesce(o.rides_count, 0) AS rides_count,
        o.avg_distance_km, o.avg_duration_min, o.avg_passenger_price, o.median_final_price, o.price_p25, o.price_p75,
-       round(o.avg_passenger_price * (best.price_ratio + 0.05) / 10)::integer * 10 AS recommended_price,
-       round(o.avg_passenger_price * (best.premium_ratio + 0.05) / 10)::integer * 10 AS premium_price,
-       best.win_probability, best.completion_probability, o.revenue_per_km, o.revenue_per_hour, o.destination_demand
-FROM orders o FULL JOIN bid_totals b USING (from_zone, to_zone, day_type, hour_slot) AS route
-LEFT JOIN best ON (best.from_zone, best.to_zone, best.day_type, best.hour_slot) =
-                  (route.from_zone, route.to_zone, route.day_type, route.hour_slot)
-              AND o.orders_count >= 50;
+       o.revenue_per_km, o.revenue_per_hour, o.destination_demand
+FROM orders o FULL JOIN bid_totals b USING (from_zone, to_zone, day_type, hour_slot);

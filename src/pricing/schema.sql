@@ -56,3 +56,27 @@ CREATE TABLE IF NOT EXISTS pricing.zone_time_stats (
 
 ALTER TABLE pricing.zone_time_stats
     ADD COLUMN IF NOT EXISTS orders_count integer;
+
+CREATE TABLE IF NOT EXISTS pricing.zone_distances (
+    zone_a varchar(32) NOT NULL,
+    zone_b varchar(32) NOT NULL,
+    distance_km double precision NOT NULL,
+    PRIMARY KEY (zone_a, zone_b),
+    CHECK (zone_a COLLATE "C" <= zone_b COLLATE "C"),
+    CHECK (distance_km >= 0 AND distance_km < 'Infinity'::double precision),
+    CHECK (zone_a <> zone_b OR distance_km = 0)
+);
+
+CREATE TABLE IF NOT EXISTS pricing.timing_stats (
+    from_zone varchar(32) NOT NULL,
+    to_zone varchar(32),
+    day_type smallint NOT NULL CHECK (day_type IN (0, 1)),
+    hour_slot smallint CHECK (hour_slot BETWEEN 0 AND 23),
+    orders_count integer NOT NULL,
+    pickup_samples integer NOT NULL,
+    pickup_min double precision,
+    trip_samples integer NOT NULL,
+    trip_min double precision,
+    CHECK (to_zone IS NOT NULL OR hour_slot IS NOT NULL),
+    UNIQUE NULLS NOT DISTINCT (from_zone, to_zone, day_type, hour_slot)
+);

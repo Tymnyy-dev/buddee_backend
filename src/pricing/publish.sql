@@ -1,12 +1,10 @@
 INSERT INTO pricing.route_pricing (
     from_zone, to_zone, day_type, hour_slot, orders_count, bids_count, rides_count,
     avg_distance_km, avg_duration_min, avg_passenger_price, median_final_price, price_p25, price_p75,
-    recommended_price, premium_price, win_probability, completion_probability, revenue_per_km,
-    revenue_per_hour, destination_demand
+    revenue_per_km, revenue_per_hour, destination_demand
 )
 SELECT from_zone, to_zone, day_type, hour_slot, orders_count, bids_count, rides_count,
        avg_distance_km, avg_duration_min, avg_passenger_price, median_final_price, price_p25, price_p75,
-       recommended_price, nullif(premium_price, recommended_price), win_probability, completion_probability,
        revenue_per_km, revenue_per_hour, destination_demand
 FROM route_stats
 WHERE true
@@ -14,9 +12,7 @@ ON CONFLICT (from_zone, to_zone, day_type, hour_slot) DO UPDATE SET
     orders_count = excluded.orders_count, bids_count = excluded.bids_count, rides_count = excluded.rides_count,
     avg_distance_km = excluded.avg_distance_km, avg_duration_min = excluded.avg_duration_min,
     avg_passenger_price = excluded.avg_passenger_price, median_final_price = excluded.median_final_price,
-    price_p25 = excluded.price_p25, price_p75 = excluded.price_p75, min_price = NULL,
-    recommended_price = excluded.recommended_price, premium_price = excluded.premium_price,
-    win_probability = excluded.win_probability, completion_probability = excluded.completion_probability,
+    price_p25 = excluded.price_p25, price_p75 = excluded.price_p75,
     revenue_per_km = excluded.revenue_per_km, revenue_per_hour = excluded.revenue_per_hour,
     destination_demand = excluded.destination_demand, confidence = NULL, updated_at = excluded.updated_at;
 
@@ -43,3 +39,14 @@ INSERT INTO pricing.zone_time_stats (
 SELECT zone, day_type, time_slot, orders_count, demand_index, drivers_count,
        demand_samples, expected_wait_min, wait_samples, censored_wait_samples
 FROM zone_stats;
+
+DELETE FROM pricing.zone_distances;
+INSERT INTO pricing.zone_distances (zone_a, zone_b, distance_km)
+SELECT zone_a, zone_b, distance_km FROM zone_distances;
+
+DELETE FROM pricing.timing_stats;
+INSERT INTO pricing.timing_stats (
+    from_zone, to_zone, day_type, hour_slot, orders_count, pickup_samples, pickup_min, trip_samples, trip_min
+)
+SELECT from_zone, to_zone, day_type, hour_slot, orders_count, pickup_samples, pickup_min, trip_samples, trip_min
+FROM timing_stats;

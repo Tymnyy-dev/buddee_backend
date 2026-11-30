@@ -21,7 +21,7 @@ export async function servePricing(params: URLSearchParams, response: ServerResp
   try {
     const { rows: [stats] } = await pool.query(`
       WITH routes AS (
-        SELECT id::text, from_zone, to_zone, recommended_price, premium_price,
+        SELECT id::text, from_zone, to_zone, NULL::integer AS recommended_price, NULL::integer AS premium_price,
                avg_passenger_price, median_final_price, orders_count
         FROM pricing.route_pricing WHERE day_type = $1 AND hour_slot = $2
       ), zones AS (

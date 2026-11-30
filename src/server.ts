@@ -1,6 +1,7 @@
 import { createServer } from 'node:http'
 import { randomUUID } from 'node:crypto'
 import { WebSocketServer } from 'ws'
+import { driveeOriginAllowed, startAssistantSocket } from './assistant/socket.js'
 import type { Actor } from './domain/request.js'
 import { authenticate } from './server/auth.js'
 import { startDashboard } from './server/dashboard.js'
@@ -14,7 +15,16 @@ const server = createServer((request, response) => {
   })
 })
 const wss = new WebSocketServer({ noServer: true, maxPayload: 8192 })
+const driveeWss = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024, clientTracking: false })
 server.on('upgrade', (request, socket, head) => {
+  if (request.url === '/ws/shift') {
+    if (driveeOriginAllowed(request)) {
+      driveeWss.handleUpgrade(request, socket, head, startAssistantSocket)
+    } else {
+      socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
+    }
+    return
+  }
   if (request.url === '/dashboard/ws') {
     wss.handleUpgrade(request, socket, head, startDashboard)
     return

@@ -1,4 +1,5 @@
 import { date, driverLabel, money, replayDate } from './format.js'
+import { bindOrderAnalytics, replaceOrderAnalyticsRows } from './order-analytics.js'
 import { pinPricingOrder } from './pricing.js'
 
 const filter = document.querySelector('#filter')
@@ -40,6 +41,7 @@ export function renderOrders() {
   empty.textContent = filter.value ? 'Нет заказов с этим статусом.' : 'Доступных заказов пока нет.'
 
   const rows = document.createDocumentFragment()
+  const analyticsButtons = new Map()
   const expanded = new Set(Array.from(orderList.querySelectorAll('details[open]'), details => details.dataset.id))
   for (const order of visible) {
     const row = template.content.cloneNode(true)
@@ -53,6 +55,9 @@ export function renderOrders() {
     field('status').dataset.status = order.status
     field('date').dateTime = order.createdAt
     field('date').textContent = (order.replayed ? replayDate : date).format(new Date(order.createdAt))
+    const analyticsButton = field('analytics')
+    analyticsButtons.set(order.id, analyticsButton)
+    bindOrderAnalytics(analyticsButton, order)
     const pricingButton = field('pricing')
     pricingButton.hidden = !order.replayed
     pricingButton.addEventListener('click', () => pinPricingOrder(order))
@@ -64,7 +69,7 @@ export function renderOrders() {
     renderBids(order, field('bids'))
     rows.append(row)
   }
-  orderList.replaceChildren(rows)
+  replaceOrderAnalyticsRows(orderList, rows, analyticsButtons)
 }
 
 export function setOrders(nextOrders) {

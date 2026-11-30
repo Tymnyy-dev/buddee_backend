@@ -25,7 +25,7 @@ export function refreshSessions() {
   for (const session of sessions) void session.refresh()
 }
 
-export function send(ws: WebSocket, message: ServerMessage) {
+export function send(ws: WebSocket, message: ServerMessage | Record<string, unknown>) {
   if (ws.readyState !== WebSocket.OPEN) return
   if (ws.bufferedAmount > 1024 * 1024) {
     ws.terminate()
@@ -37,7 +37,7 @@ export function send(ws: WebSocket, message: ServerMessage) {
 /** Поддерживает соединение, обрабатывает команды в порядке поступления и отправляет актуальные снимки. */
 export function startSession(
   ws: WebSocket,
-  snapshot: () => Promise<ServerMessage>,
+  snapshot: (() => Promise<ServerMessage>) | undefined,
   receiveMessage: (payload: RawData, binary: boolean) => Promise<void>,
   ready?: ServerMessage
 ) {
@@ -53,6 +53,7 @@ export function startSession(
       ws.ping()
     },
     async refresh() {
+      if (!snapshot) return
       dirty = true
       // Если данные меняются во время чтения снимка, цикл прочитает их ещё раз после отправки.
       if (refreshing) return

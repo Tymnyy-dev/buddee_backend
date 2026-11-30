@@ -21,21 +21,24 @@ try {
   await target.query('BEGIN')
   await target.query('SELECT pg_advisory_xact_lock(40932, 1)')
   await source.query('BEGIN ISOLATION LEVEL REPEATABLE READ')
+  await source.query(await sql('zone-distances.sql'))
   await source.query(await sql('aggregate.sql'))
 
   await target.query(await sql('schema.sql'))
   await target.query(`
+    CREATE TEMP TABLE zone_distances ON COMMIT DROP AS SELECT * FROM pricing.zone_distances WITH NO DATA;
     CREATE TEMP TABLE route_stats ON COMMIT DROP AS SELECT * FROM pricing.route_pricing WITH NO DATA;
     CREATE TEMP TABLE zone_stats ON COMMIT DROP AS SELECT * FROM pricing.zone_time_stats WITH NO DATA;
+    CREATE TEMP TABLE timing_stats ON COMMIT DROP AS SELECT * FROM pricing.timing_stats WITH NO DATA;
     CREATE TEMP TABLE probability_stats (
       from_zone text, to_zone text, day_type smallint, hour_slot smallint, price_ratio numeric,
       pickup_bucket integer, bids_count integer, wins_count integer, completions_count integer
     ) ON COMMIT DROP;
   `)
 
-  for (const table of ['route_stats', 'probability_stats', 'zone_stats']) {
+  for (const table of ['route_stats', 'probability_stats', 'zone_stats', 'zone_distances', 'timing_stats']) {
     const { rows: [{ payload }] } = await source.query(`SELECT json_agg(t)::text AS payload FROM ${table} t`)
-    if (payload === null && table === 'route_stats') throw new Error('No training orders or bids found')
+    if (payload === null && table === 'timing_stats') throw new Error('No training orders with an origin zone found')
     await target.query(`INSERT INTO ${table} SELECT * FROM json_populate_recordset(NULL::${table}, $1)`, [payload ?? '[]'])
   }
 
@@ -44,7 +47,9 @@ try {
   const { rows: [counts] } = await target.query(`
     SELECT (SELECT count(*) FROM pricing.route_pricing) AS route_pricing,
            (SELECT count(*) FROM pricing.route_bid_probability) AS route_bid_probability,
-           (SELECT count(*) FROM pricing.zone_time_stats) AS zone_time_stats
+           (SELECT count(*) FROM pricing.zone_time_stats) AS zone_time_stats,
+           (SELECT count(*) FROM pricing.zone_distances) AS zone_distances,
+           (SELECT count(*) FROM pricing.timing_stats) AS timing_stats
   `)
   await target.query('COMMIT')
   console.log(counts)

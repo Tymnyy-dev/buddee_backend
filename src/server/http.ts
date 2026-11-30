@@ -1,8 +1,12 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { serveAnalytics } from '../analytics/http.js'
+import { serveOrderAnalytics } from '../orders/analytics.js'
 import { clearOrderHistory } from '../orders/queries.js'
+import { serveRecommendation } from '../pricing/recommendation-http.js'
+import { getRecommendation } from '../pricing/runtime.js'
 import { servePricing } from '../pricing/http.js'
 import { assets } from './assets.js'
-import { dashboardAuthorized, dashboardConfigured } from './auth.js'
+import { authenticate, dashboardAuthorized, dashboardConfigured } from './auth.js'
 import { dashboardSnapshot } from './dashboard.js'
 import { pool } from './database.js'
 import { refreshSessions } from './session.js'
@@ -18,8 +22,28 @@ export async function handleHttp(request: IncomingMessage, response: ServerRespo
     return
   }
   const url = new URL(request.url ?? '/', 'http://localhost')
+  if (url.pathname === '/api/health' && request.method === 'GET') {
+    response.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store'
+    }).end(JSON.stringify({ status: 'ok' }))
+    return
+  }
+  if (url.pathname === '/api/pricing/recommendation' && request.method === 'POST') {
+    const authorization = request.headers.authorization
+    const token = /^Bearer ([A-Za-z0-9_-]+)$/i.exec(authorization ?? '')?.[1]
+    if (!authenticate(authorization) && !dashboardAuthorized(token)) {
+      response.writeHead(401, { 'WWW-Authenticate': 'Bearer', 'Cache-Control': 'no-store' }).end()
+      return
+    }
+    await serveRecommendation(request, response, getRecommendation)
+    return
+  }
   const pricingRequest = url.pathname === '/api/pricing' && request.method === 'GET'
-  if (!pricingRequest && (request.url !== '/api/orders' || (request.method !== 'GET' && request.method !== 'DELETE'))) {
+  const analyticsRequest = request.method === 'GET' &&
+    (url.pathname === '/api/analytics/zones' || url.pathname === '/api/analytics/stats')
+  const orderAnalytics = request.method === 'GET' ? /^\/api\/orders\/([^/]+)\/analytics$/.exec(url.pathname) : null
+  if (!analyticsRequest && !pricingRequest && !orderAnalytics && (request.url !== '/api/orders' || (request.method !== 'GET' && request.method !== 'DELETE'))) {
     response.writeHead(404).end()
     return
   }
@@ -31,6 +55,14 @@ export async function handleHttp(request: IncomingMessage, response: ServerRespo
   }
   if (!dashboardAuthorized(token)) {
     response.writeHead(401, { 'WWW-Authenticate': 'Bearer' }).end()
+    return
+  }
+  if (orderAnalytics) {
+    await serveOrderAnalytics(orderAnalytics[1]!, response)
+    return
+  }
+  if (analyticsRequest) {
+    await serveAnalytics(url, response)
     return
   }
   if (pricingRequest) {

@@ -13,6 +13,7 @@ COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY package.json ./
 COPY src/schema.sql ./src/
+COPY src/pricing/*.sql src/pricing/*.mjs ./src/pricing/
 COPY src/dashboard ./src/dashboard
 USER node
 EXPOSE 8080

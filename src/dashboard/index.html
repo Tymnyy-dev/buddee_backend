@@ -25,6 +25,11 @@
       <input id="token" type="password" autocomplete="off" required>
       <button class="primary">Подключиться</button>
     </form>
+    <nav id="dashboard-tabs" aria-label="Разделы панели" hidden>
+      <button type="button" id="orders-tab" aria-controls="orders-panel" aria-pressed="true">Заказы</button>
+      <button type="button" id="analytics-tab" aria-controls="analytics" aria-pressed="false">Аналитика</button>
+    </nav>
+    <div id="orders-panel" class="orders-panel">
     <section id="pricing" class="panel pricing-panel" aria-labelledby="pricing-heading" hidden>
       <div class="pricing-header">
         <div>
@@ -77,7 +82,50 @@
       <p id="empty" class="empty" hidden></p>
       <ul id="orders" class="orders"></ul>
     </section>
+    </div>
+    <section id="analytics" class="panel analytics-panel" aria-labelledby="analytics-heading" hidden>
+      <header class="analytics-header">
+        <div>
+          <h2 id="analytics-heading">Аналитика зон</h2>
+          <p class="label">Схема расстояний между зонами</p>
+        </div>
+        <div class="analytics-filters">
+          <label>Дни недели
+            <select id="analytics-day">
+              <option value="weekday">Будни</option>
+              <option value="weekend">Выходные</option>
+            </select>
+          </label>
+          <label>Время <select id="analytics-time"></select></label>
+          <label>Зона назначения <select id="analytics-destination" disabled></select></label>
+        </div>
+      </header>
+      <p id="analytics-map-status" role="status" hidden></p>
+      <button id="analytics-retry" type="button" hidden>Загрузить карту ещё раз</button>
+      <p id="analytics-map-help" class="label">Выберите зону отправления, затем наведите на зону назначения. Стрелка вниз открывает доступ к показателям с клавиатуры.</p>
+      <div id="analytics-viewport" class="analytics-viewport" tabindex="0" aria-label="Схема зон" aria-describedby="analytics-map-help">
+        <div class="analytics-stage">
+          <div id="analytics-map" class="analytics-map"></div>
+        </div>
+      </div>
+      <section id="analytics-popup" class="analytics-popup" role="region" aria-labelledby="analytics-route-title" hidden>
+        <header class="analytics-popup-header">
+          <div>
+            <h3 id="analytics-route-title"></h3>
+            <p id="analytics-popup-period" class="label"></p>
+          </div>
+          <button id="analytics-popup-close" type="button" aria-label="Закрыть показатели">×</button>
+        </header>
+        <div id="analytics-timing" aria-live="polite"></div>
+        <div id="analytics-zone-stats" aria-live="polite"></div>
+        <div id="analytics-route-stats" aria-live="polite" hidden></div>
+      </section>
+    </section>
   </main>
+  <section id="order-analytics" class="order-analytics" role="tooltip" hidden>
+    <h2>Аналитика заказа</h2>
+    <div id="order-analytics-content" aria-live="polite"></div>
+  </section>
   <template id="order">
     <li class="order">
       <div class="route">
@@ -86,6 +134,8 @@
       </div>
       <div class="summary">
         <span class="badge" data-field="status"></span>
+        <button type="button" class="order-info" data-field="analytics" aria-label="Аналитика заказа"
+          aria-describedby="order-analytics">ⓘ</button>
       </div>
       <div class="order-time">
         <time class="label" data-field="date"></time>

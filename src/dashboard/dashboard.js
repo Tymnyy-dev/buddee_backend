@@ -1,3 +1,5 @@
+import { hideOrderAnalytics, setOrderAnalyticsToken } from './order-analytics.js'
+import { setAnalyticsVisible } from './analytics.js'
 import { latestReplayOrder, renderOrders, resetOrderFilter, setOrders } from './orders.js'
 import { hidePricing, resetPricingPin, showPricing } from './pricing.js'
 import { renderShifts, resetShifts, shifts } from './shifts.js'
@@ -10,7 +12,24 @@ const feed = document.querySelector('#feed')
 const connection = document.querySelector('#connection')
 const clearButton = document.querySelector('#clear')
 const clearResult = document.querySelector('#clear-result')
+const tabs = document.querySelector('#dashboard-tabs')
+const ordersPanel = document.querySelector('#orders-panel')
+const ordersTab = document.querySelector('#orders-tab')
+const analyticsTab = document.querySelector('#analytics-tab')
+const heading = document.querySelector('h1')
 let session
+
+function showTab(analytics) {
+  ordersTab.setAttribute('aria-pressed', String(!analytics))
+  analyticsTab.setAttribute('aria-pressed', String(analytics))
+  heading.textContent = analytics ? 'Аналитика' : 'Заказы'
+  ordersPanel.hidden = analytics
+  if (analytics) hideOrderAnalytics()
+  setAnalyticsVisible(analytics, session?.token)
+}
+
+ordersTab.addEventListener('click', () => showTab(false))
+analyticsTab.addEventListener('click', () => showTab(true))
 
 function setConnection(state, message) {
   connection.dataset.state = state
@@ -25,6 +44,9 @@ function disconnect(message = '') {
     session.socket.close()
   }
   session = undefined
+  setOrderAnalyticsToken(undefined)
+  tabs.hidden = true
+  showTab(false)
   resetOrderFilter()
   setOrders([])
   feed.hidden = true
@@ -66,12 +88,14 @@ function connect(current) {
     if (message.type === 'dashboard.snapshot') {
       clearTimeout(current.connectionTimer)
       current.retryDelay = 1000
+      setOrderAnalyticsToken(current.token)
       setOrders(message.orders)
       renderShifts(message.shiftEvents)
       showPricing(latestReplayOrder(), current.token)
       setConnection('live', 'Подключено')
       clearButton.disabled = current.clearTimer !== undefined
       if (feed.hidden) {
+        tabs.hidden = false
         login.hidden = true
         exit.hidden = false
         feed.hidden = false
