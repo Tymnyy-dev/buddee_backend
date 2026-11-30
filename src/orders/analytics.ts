@@ -1,5 +1,6 @@
 import type { ServerResponse } from 'node:http'
 import pg from 'pg'
+import { readOrderArrivalDemand } from '../analytics/history.js'
 import { pool } from '../server/database.js'
 import { getRecommendation } from '../pricing/runtime.js'
 
@@ -69,6 +70,9 @@ export async function serveOrderAnalytics(id: string, response: ServerResponse) 
   const routeDistanceKm = lookup.route?.routeDistanceKm ?? null
   const routeDurationMinutes = lookup.route?.routeDurationMinutes ?? null
   const features = { routeDistanceKm, routeDurationMinutes, pickupDistanceKm: null, pickupDurationMinutes: null }
+  const arrival = from && to && routeDurationMinutes !== null
+    ? await readOrderArrivalDemand(pool, from, to, order.createdAt, routeDurationMinutes)
+    : null
   const result = routeDistanceKm === null ? null : await getRecommendation({
     ...features, orderId: lookup.route?.id ?? order.id, createdAt: order.createdAt.getTime(),
     passengerPrice: order.passengerPrice, originZone: from, destinationZone: to, driverZone: null, economics: null
@@ -84,7 +88,8 @@ export async function serveOrderAnalytics(id: string, response: ServerResponse) 
       matchedTrips: result.analytics.matchedTrips, confidence: result.analytics.marketConfidence
     } : null,
     recommendedPrice: result?.pricing.recommendedPrice ?? null,
-    destination: result && result.destination.demandLevel !== 'UNKNOWN' ? result.destination : null,
-    historyCutoff: result?.historyCutoff ?? null
+    destination: arrival?.destination ?? null,
+    arrivalDemandWindow: arrival?.arrivalDemandWindow ?? null,
+    historyCutoff: arrival?.historyCutoff ?? result?.historyCutoff ?? null
   })
 }

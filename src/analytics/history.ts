@@ -85,8 +85,8 @@ async function readObservations(client: PoolClient, cutoff: string): Promise<Obs
   return { days: [...days], zones }
 }
 
-async function demand(client: PoolClient, zone: string, dayType: DayType, startMinute: number,
-  durationMinutes: number, observations: Observations): Promise<ZoneDemand> {
+async function assessDemandWindow(client: PoolClient, zone: string, dayType: DayType, startMinute: number,
+  durationMinutes: number, observations: Observations) {
   const periods = demandSlots(startMinute, durationMinutes)
   const existing = new Set(observations.days)
   const days = observations.days.filter(day => isWeekend(day) === (dayType === 'weekend') &&
@@ -108,10 +108,15 @@ async function demand(client: PoolClient, zone: string, dayType: DayType, startM
     FROM pricing.zone_distances
     WHERE (zone_a = $1 OR zone_b = $1) AND zone_a <> zone_b AND distance_km <= $2
   `, [zone, config.demandNeighborKm]) : { rows: [] }
-  const result = assessZoneDemand(zone, {
+  return assessZoneDemand(zone, {
     days, slots: aligned, knownZone: knownZones.has(zone), cityZoneCount: knownZones.size,
     neighbors: neighbors.map(row => row.zone).filter(name => knownZones.has(name))
   })
+}
+
+async function demand(client: PoolClient, zone: string, dayType: DayType, startMinute: number,
+  durationMinutes: number, observations: Observations): Promise<ZoneDemand> {
+  const result = await assessDemandWindow(client, zone, dayType, startMinute, durationMinutes, observations)
   return { level: result.demandLevel, confidence: result.confidence, observationDays: result.observationDays,
     meanOrders: result.meanOrders, startMinute, durationMinutes }
 }
@@ -156,18 +161,65 @@ async function buildHistory(client: PoolClient, from: string, to: string | null,
   return output
 }
 
-export async function readHistory(pool: Pool, from: string, to: string | null, dayType: DayType, minute: number) {
+async function withHistorySnapshot<T>(pool: Pool, read: (client: PoolClient) => Promise<T>, missing: T): Promise<T> {
   const client = await pool.connect()
   try {
     await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY')
-    const result = await buildHistory(client, from, to, dayType, minute)
+    const result = await read(client)
     await client.query('COMMIT')
     return result
   } catch (error) {
     await client.query('ROLLBACK')
-    if ((error as { code?: string }).code === '42P01') return emptyHistory
+    if ((error as { code?: string }).code === '42P01') return missing
     throw error
   } finally {
     client.release()
   }
+}
+
+export function readHistory(pool: Pool, from: string, to: string | null, dayType: DayType, minute: number) {
+  return withHistorySnapshot(pool, client => buildHistory(client, from, to, dayType, minute), emptyHistory)
+}
+
+export function readOrderArrivalDemand(pool: Pool, from: string, to: string, createdAt: Date, routeDurationMinutes: number) {
+  return withHistorySnapshot(pool, async client => {
+    const snapshot = await readPricingSnapshot(client)
+    if (!snapshot) return null
+
+    const created = createdAt.getTime()
+    const asOf = new Date(Math.min(created, Date.parse(snapshot.cutoff))).toISOString()
+    const day = Math.floor(created / dayMs)
+    const weekend = isWeekend(day)
+    const { rows: [pickup] } = await client.query<{ minutes: number | null }>(`
+      SELECT CASE WHEN count(*) FILTER (WHERE is_hour) >= $6
+        THEN percentile_cont(0.5) WITHIN GROUP (ORDER BY pickup_min) FILTER (WHERE is_hour)
+        WHEN count(*) >= $6 THEN percentile_cont(0.5) WITHIN GROUP (ORDER BY pickup_min)
+        END AS minutes
+      FROM (
+        SELECT pickup_min, extract(hour FROM created_at) = $4 AS is_hour
+        FROM pricing.trip_features
+        WHERE origin_zone = $1 AND destination_zone = $2
+          AND (extract(isodow FROM created_at) IN (6, 7)) = $3
+          AND created_at < $5::timestamp AND completed_at < $5::timestamp
+          AND pickup_min >= 0
+      ) measured
+    `, [from, to, weekend, createdAt.getUTCHours(), asOf, minRouteSamples])
+    const estimatedPickupDurationMinutes = pickup?.minutes ?? null
+    if (estimatedPickupDurationMinutes === null) return null
+
+    const start = created + (routeDurationMinutes + estimatedPickupDurationMinutes) * minuteMs
+    const destination = await assessDemandWindow(client, to, weekend ? 'weekend' : 'weekday',
+      (start - day * dayMs) / minuteMs, config.demandHorizonMinutes, await readObservations(client, asOf))
+    if (destination.demandLevel === 'UNKNOWN') return null
+
+    return {
+      destination,
+      historyCutoff: snapshot.cutoff,
+      arrivalDemandWindow: {
+        startAt: new Date(start).toISOString(),
+        endAt: new Date(start + config.demandHorizonMinutes * minuteMs).toISOString(),
+        estimatedPickupDurationMinutes
+      }
+    }
+  }, null)
 }

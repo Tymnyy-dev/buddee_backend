@@ -3,6 +3,12 @@ import { money } from './format.js'
 const card = document.querySelector('#order-analytics')
 const content = document.querySelector('#order-analytics-content')
 const decimal = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 })
+const arrivalTime = new Intl.DateTimeFormat('ru-RU', {
+  day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'UTC'
+})
+const demandLabels = {
+  VERY_LOW: 'Очень низкий', LOW: 'Низкий', NORMAL: 'Обычный', HIGH: 'Высокий', VERY_HIGH: 'Очень высокий'
+}
 const confidence = { HIGH: 'Высокая', MEDIUM: 'Средняя', LOW: 'Низкая', INSUFFICIENT: 'Недостаточная' }
 const unavailable = {
   MISSING_ROUTE: 'Длина маршрута неизвестна.',
@@ -73,10 +79,19 @@ function renderData(data) {
     values.push(['Аналоги', decimal.format(data.market.matchedTrips)], ['Достоверность', confidence[data.market.confidence]])
   }
   if (data.recommendedPrice !== null) values.push(['Рекомендуемая ставка', money.format(data.recommendedPrice)])
-  values.push(['Спрос к прибытию', data.destination?.meanOrders != null
-    ? `${decimal.format(data.destination.meanOrders)} заказов в среднем` : 'Недостаточно данных'])
+  const arrivalWindow = data.arrivalDemandWindow
+  if (arrivalWindow && data.destination?.meanOrders != null) {
+    values.push(
+      ['Спрос к прибытию', demandLabels[data.destination.demandLevel]],
+      ['Среднее число заказов', decimal.format(data.destination.meanOrders)],
+      ['Окно спроса', arrivalTime.formatRange(new Date(arrivalWindow.startAt), new Date(arrivalWindow.endAt))],
+      ['Подача по исторической медиане', `${decimal.format(arrivalWindow.estimatedPickupDurationMinutes)} мин`]
+    )
+  } else {
+    values.push(['Спрос к прибытию', 'Недостаточно данных'])
+  }
   if (data.historyCutoff) values.push(['История до', data.historyCutoff.slice(0, 10).split('-').reverse().join('.')])
-  render(values, unavailable[data.status] ?? (data.pickupDurationMinutes === null ? 'Длительность подачи неизвестна.' : ''))
+  render(values, unavailable[data.status] ?? '')
 }
 
 async function show(button, order, mode) {
