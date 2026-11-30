@@ -85,7 +85,7 @@ export async function changeOrder(pool: Pool, actor: Actor, data: Command): Prom
       if (!assignedDriver || order.status !== 'assigned') {
         throw new RequestError('order_unavailable', 'Order is unavailable for completion')
       }
-      await client.query("UPDATE orders SET status = 'completed' WHERE id = $1", [order.id])
+      await client.query("UPDATE orders SET status = 'completed', completed_at = clock_timestamp() WHERE id = $1", [order.id])
     } else {
       // В историческом прогоне отмена может прийти после назначения водителя.
       const replayCancellation = data.type === 'order.cancel' && owner &&

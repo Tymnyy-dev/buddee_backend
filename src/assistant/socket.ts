@@ -1,18 +1,23 @@
 import { InvalidPricingInput } from '../pricing/recommendation-input.js'
+import type { Actor } from '../domain/request.js'
 import type { IncomingMessage } from 'node:http'
 import type { RawData, WebSocket } from 'ws'
 import { send, startSession } from '../server/session.js'
 import { AssistantContext } from './context.js'
 import type { WireReply } from './context.js'
+import { callLlmTool, listLlmTools } from './llm-tools.js'
+import { isControlMutation } from './control.js'
 import { InvalidInput, record, timestamp } from './input.js'
 import { audioUnsupported } from './commands/audio.js'
 import { driverStateChanged } from './commands/driver-state-changed.js'
-import { driverUtterance } from './commands/driver-utterance.js'
+import { commandText, driverUtterance, tryDriverUtterance } from './commands/driver-utterance.js'
 import { feedUpdate } from './commands/feed-update.js'
 import { notificationExpired } from './commands/notification-expired.js'
 import { notification } from './commands/notification.js'
 import { shiftEnd } from './commands/shift-end.js'
 import { shiftStart } from './commands/shift-start.js'
+import { handleLanguage } from './language/commands.js'
+import { languageEnabled } from './language/inference.js'
 
 const origins = new Set((process.env.DRIVEE_ALLOWED_ORIGINS ??
   'http://localhost:5173,http://127.0.0.1:5173').split(',').map(origin => origin.trim()).filter(Boolean))
@@ -34,9 +39,13 @@ const handlers = new Map<string, Handler>([
 ])
 const audioCommands = new Set(['audio_start', 'audio_end', 'audio_cancel'])
 
-export function startAssistantSocket(ws: WebSocket) {
+export function startAssistantSocket(ws: WebSocket, actor?: Actor) {
   const context = new AssistantContext()
   let audioErrorSent = false
+  const disconnected = new AbortController()
+  ws.once('close', () => disconnected.abort())
+  const utteranceIds = new Set<string>()
+  const controlResults = new Map<string, WireReply>()
   startSession(ws, undefined, async (raw: RawData, binary: boolean) => {
     let eventId: string | undefined
     try {
@@ -58,6 +67,31 @@ export function startAssistantSocket(ws: WebSocket) {
           send(ws, { ...audioUnsupported(), reply_to_event_id: eventId, ts })
         }
         audioErrorSent = data.type === 'audio_start'
+        return
+      }
+      if (data.type === 'llm_tools_list' || data.type === 'llm_tool_call') {
+        const payload = data.type === 'llm_tool_call' ? record(data.payload) : undefined
+        const mutation = isControlMutation(payload?.name)
+        const cached = mutation ? controlResults.get(eventId) : undefined
+        const replies = cached ? [cached] : payload ? await callLlmTool(context, actor, payload, ts) : listLlmTools()
+        const first = replies[0]
+        if (mutation && !cached && first && 'status' in first.payload && first.payload.status === 'ok') {
+          if (controlResults.size >= 4096) controlResults.delete(controlResults.keys().next().value!)
+          controlResults.set(eventId, first)
+        }
+        for (const reply of replies) send(ws, { ...reply, reply_to_event_id: eventId, ts })
+        return
+      }
+      if (languageEnabled && data.type === 'driver_utterance') {
+        if (utteranceIds.has(eventId)) return
+        if (utteranceIds.size >= 4096) throw new InvalidInput('Лимит текстовых команд за подключение исчерпан')
+        const body = record(data.payload)
+        const text = commandText(body.text)
+        const legacy = context.active ? tryDriverUtterance(context, text, ts) : null
+        const replies = legacy ?? await handleLanguage(context, actor, body, ts, disconnected.signal)
+        if (disconnected.signal.aborted) return
+        utteranceIds.add(eventId)
+        for (const reply of replies) send(ws, { ...reply, reply_to_event_id: eventId, ts })
         return
       }
       const handler = handlers.get(data.type)

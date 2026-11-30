@@ -15,6 +15,7 @@ COPY package.json ./
 COPY src/schema.sql ./src/
 COPY src/pricing/*.sql src/pricing/*.mjs ./src/pricing/
 COPY src/dashboard ./src/dashboard
+RUN mkdir -p /home/node/llm-cache && chown node:node /home/node/llm-cache
 USER node
 EXPOSE 8080
 CMD ["sh", "-c", "node dist/migrate.js && exec node dist/server.js"]

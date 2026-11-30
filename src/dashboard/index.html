@@ -28,6 +28,7 @@
     <nav id="dashboard-tabs" aria-label="Разделы панели" hidden>
       <button type="button" id="orders-tab" aria-controls="orders-panel" aria-pressed="true">Заказы</button>
       <button type="button" id="analytics-tab" aria-controls="analytics" aria-pressed="false">Аналитика</button>
+      <button type="button" id="llm-tab" aria-controls="llm-panel" aria-pressed="false">Функции для LLM</button>
     </nav>
     <div id="orders-panel" class="orders-panel">
     <section id="pricing" class="panel pricing-panel" aria-labelledby="pricing-heading" hidden>
@@ -78,6 +79,11 @@
         <span id="count"></span>
         <button type="button" class="danger" id="clear">Очистить историю</button>
       </div>
+      <nav id="orders-pagination" class="orders-pagination" aria-label="Страницы заказов" hidden>
+        <button type="button" id="orders-prev" aria-controls="orders">Назад</button>
+        <span id="orders-page" class="label" role="status"></span>
+        <button type="button" id="orders-next" aria-controls="orders">Вперёд</button>
+      </nav>
       <p id="clear-result" class="action-result" role="status" hidden></p>
       <p id="empty" class="empty" hidden></p>
       <ul id="orders" class="orders"></ul>
@@ -120,6 +126,66 @@
         <div id="analytics-zone-stats" aria-live="polite"></div>
         <div id="analytics-route-stats" aria-live="polite" hidden></div>
       </section>
+    </section>
+    <section id="llm-panel" class="panel llm-panel" aria-label="Функции для LLM" hidden>
+      <p id="llm-connection" class="label" role="status"></p>
+      <div id="llm-workspace" class="llm-workspace" hidden>
+        <div class="llm-controls">
+          <div class="llm-fields">
+            <label>ID тестового водителя <input id="llm-driver" maxlength="80" autocomplete="off"></label>
+            <label>Время симулятора <input id="llm-time" type="datetime-local" step="1" required></label>
+          </div>
+          <form id="llm-context">
+            <details>
+              <summary>Контекст смены и заказа</summary>
+              <p class="label">Применение контекста открывает проверочную смену в панели. Команды начала и завершения смены меняют записи в тестовой базе.</p>
+              <details>
+                <summary>Экономика смены</summary>
+                <p class="label">Заполните параметры для функций цены и доходности.</p>
+                <div class="llm-fields">
+                  <label>Комиссия, % <input name="commissionRate" type="number" min="0" max="99.99" step="any"></label>
+                  <label>Стоимость, ₽/км <input name="costPerKm" type="number" min="0" max="1000000" step="any"></label>
+                  <label>Целевой доход, ₽/ч <input name="targetHourlyIncome" type="number" min="0" max="10000000" step="any"></label>
+                  <label>Дополнительные расходы, ₽ <input name="additionalCosts" type="number" min="0" max="10000000" step="any"></label>
+                </div>
+              </details>
+              <details>
+                <summary>Тестовый заказ</summary>
+                <p class="label">Укажите ID, чтобы добавить заказ. Остальные поля нужны в зависимости от функции.</p>
+                <div class="llm-fields">
+                  <label>ID заказа <input name="order_id" type="number" min="1" max="9007199254740991"></label>
+                  <label>Подача, м <input name="pickup_m" type="number" min="0" max="2147483647"></label>
+                  <label>Время подачи, с <input name="pickup_duration_s" type="number" min="0" max="172800"></label>
+                  <label>Зона назначения <input name="to_zone" type="number" min="0" max="9007199254740991"></label>
+                  <label>Длина поездки, м <input name="trip_distance_m" type="number" min="1" max="2147483647"></label>
+                  <label>Длительность поездки, с <input name="trip_duration_s" type="number" min="1" max="2147483647"></label>
+                  <label>Цена пассажира, ₽ <input name="passenger_price" type="number" min="1" max="2147483647"></label>
+                </div>
+              </details>
+              <button id="llm-apply-context" type="submit">Применить контекст</button>
+            </details>
+          </form>
+          <form id="llm-ask" hidden>
+            <label>Запрос на русском <input id="llm-phrase" maxlength="500" required placeholder="Где сейчас больше всего заказов?"></label>
+            <button id="llm-ask-run" class="primary" type="submit">Отправить запрос</button>
+          </form>
+          <form id="llm-call">
+            <label>Поиск функции <input id="llm-search" type="search" autocomplete="off"></label>
+            <label>Функция <select id="llm-function" required></select></label>
+            <p id="llm-description" class="label"></p>
+            <div id="llm-arguments" class="llm-fields"></div>
+            <button id="llm-run" class="primary" type="submit">Вызвать</button>
+          </form>
+        </div>
+        <section class="llm-output" aria-labelledby="llm-output-heading">
+          <div class="llm-output-header">
+            <h2 id="llm-output-heading">Результат</h2>
+            <button id="llm-copy" type="button" disabled>Копировать JSON</button>
+          </div>
+          <p id="llm-result" role="status">Выберите и вызовите функцию.</p>
+          <pre id="llm-json" tabindex="0" aria-label="Ответ в JSON" hidden></pre>
+        </section>
+      </div>
     </section>
   </main>
   <section id="order-analytics" class="order-analytics" role="tooltip" hidden>

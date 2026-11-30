@@ -7,6 +7,7 @@ export const defaultFilters = (): Filters => ({ min_price: null, max_pickup_m: n
 
 export class AssistantContext {
   economics: EconomicsSettings | null = null
+  targetHourlyIncome: number | null = null
   active = false
   passenger = false
   filters = defaultFilters()
@@ -19,6 +20,7 @@ export class AssistantContext {
 
   reset() {
     this.economics = null
+    this.targetHourlyIncome = null
     this.active = false
     this.passenger = false
     this.filters = defaultFilters()
@@ -39,6 +41,24 @@ export class AssistantContext {
 
   skipped(items: { order_id: number; reason: string }[]): WireReply {
     return { type: 'orders_skipped', payload: { items } }
+  }
+
+  resolveOrder(ts: string, orderId?: number) {
+    const notification = this.activeNotification(ts)
+    const available = new Map(this.feed)
+    // Уведомление может содержать цену, отличную от цены в ленте.
+    if (notification) available.set(notification.order_id, notification)
+    for (const id of this.decisions) available.delete(id)
+    if (orderId !== undefined) return { order: available.get(orderId), ambiguous: false }
+
+    const relevant = new Set([notification?.order_id, this.lastRecommended]
+      .filter((id): id is number => id != null && available.has(id)))
+    const contextualId = relevant.size === 1 ? relevant.values().next().value :
+      relevant.size === 0 && available.size === 1 ? available.keys().next().value : undefined
+    return {
+      order: contextualId === undefined ? undefined : available.get(contextualId),
+      ambiguous: contextualId === undefined && available.size > 1
+    }
   }
 
   activeNotification(ts: string) {

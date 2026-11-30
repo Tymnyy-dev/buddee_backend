@@ -1,3 +1,4 @@
+import { connectLlmDashboard, disconnectLlmDashboard, handleLlmDashboardMessage } from './llm-tools.js'
 import { hideOrderAnalytics, setOrderAnalyticsToken } from './order-analytics.js'
 import { setAnalyticsVisible } from './analytics.js'
 import { latestReplayOrder, renderOrders, resetOrderFilter, setOrders } from './orders.js'
@@ -19,17 +20,23 @@ const analyticsTab = document.querySelector('#analytics-tab')
 const heading = document.querySelector('h1')
 let session
 
-function showTab(analytics) {
-  ordersTab.setAttribute('aria-pressed', String(!analytics))
-  analyticsTab.setAttribute('aria-pressed', String(analytics))
-  heading.textContent = analytics ? 'Аналитика' : 'Заказы'
-  ordersPanel.hidden = analytics
-  if (analytics) hideOrderAnalytics()
-  setAnalyticsVisible(analytics, session?.token)
+const llmTab = document.querySelector('#llm-tab')
+const llmPanel = document.querySelector('#llm-panel')
+
+function showTab(tab) {
+  ordersTab.setAttribute('aria-pressed', String(tab === 'orders'))
+  analyticsTab.setAttribute('aria-pressed', String(tab === 'analytics'))
+  llmTab.setAttribute('aria-pressed', String(tab === 'llm'))
+  heading.textContent = tab === 'llm' ? 'Функции для LLM' : tab === 'analytics' ? 'Аналитика' : 'Заказы'
+  ordersPanel.hidden = tab !== 'orders'
+  llmPanel.hidden = tab !== 'llm'
+  if (tab !== 'orders') hideOrderAnalytics()
+  setAnalyticsVisible(tab === 'analytics', session?.token)
 }
 
-ordersTab.addEventListener('click', () => showTab(false))
-analyticsTab.addEventListener('click', () => showTab(true))
+ordersTab.addEventListener('click', () => showTab('orders'))
+analyticsTab.addEventListener('click', () => showTab('analytics'))
+llmTab.addEventListener('click', () => showTab('llm'))
 
 function setConnection(state, message) {
   connection.dataset.state = state
@@ -46,7 +53,8 @@ function disconnect(message = '') {
   session = undefined
   setOrderAnalyticsToken(undefined)
   tabs.hidden = true
-  showTab(false)
+  showTab('orders')
+  disconnectLlmDashboard(true)
   resetOrderFilter()
   setOrders([])
   feed.hidden = true
@@ -85,7 +93,12 @@ function connect(current) {
   socket.addEventListener('message', event => {
     if (session !== current) return
     const message = JSON.parse(event.data)
+    if (message.type === 'dashboard.llm.result' || message.type === 'dashboard.llm.error') {
+      handleLlmDashboardMessage(message)
+      return
+    }
     if (message.type === 'dashboard.snapshot') {
+      connectLlmDashboard(socket, message.llm_test_mode === true, message.llm_language_enabled === true)
       clearTimeout(current.connectionTimer)
       current.retryDelay = 1000
       setOrderAnalyticsToken(current.token)
@@ -122,6 +135,7 @@ function connect(current) {
 
   socket.addEventListener('close', event => {
     if (session !== current) return
+    disconnectLlmDashboard()
     clearTimeout(current.connectionTimer)
     if (current.clearTimer !== undefined) {
       clearTimeout(current.clearTimer)

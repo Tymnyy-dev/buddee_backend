@@ -1,7 +1,9 @@
+import { languageEnabled } from '../assistant/language/inference.js'
 import type { RawData, WebSocket } from 'ws'
 import { clearOrderHistory, listDashboardOrders } from '../orders/queries.js'
 import { listShiftEvents } from '../shifts.js'
 import { dashboardAuthorized, dashboardConfigured, isRecord } from './auth.js'
+import { dashboardLlmSession, dashboardLlmTestMode } from './dashboard-llm.js'
 import { pool } from './database.js'
 import { refreshSessions, send, startSession } from './session.js'
 
@@ -26,9 +28,17 @@ export function startDashboard(ws: WebSocket) {
       ws.close(4401, 'Invalid dashboard token')
       return
     }
-    startSession(ws, async () => ({ type: 'dashboard.snapshot', ...await dashboardSnapshot() }),
+    const disconnect = new AbortController()
+    ws.once('close', () => disconnect.abort())
+    const llm = dashboardLlmSession(disconnect.signal)
+    startSession(ws, async () => ({ type: 'dashboard.snapshot', ...await dashboardSnapshot(), llm_test_mode: dashboardLlmTestMode, llm_language_enabled: dashboardLlmTestMode && languageEnabled }),
       async (command, isBinary) => {
-        if (readDashboardMessage(command, isBinary)?.type !== 'dashboard.clear') {
+        const message = readDashboardMessage(command, isBinary)
+        if (typeof message?.type === 'string' && message.type.startsWith('dashboard.llm.')) {
+          send(ws, await llm(message))
+          return
+        }
+        if (message?.type !== 'dashboard.clear') {
           send(ws, { type: 'error', code: 'unknown_action', message: 'Unknown dashboard action' })
           return
         }

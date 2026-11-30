@@ -8,8 +8,10 @@ export function shiftStart(context: AssistantContext, payload: Record<string, un
   const filters = parseFilters(payload.filters)
   const passenger = boolean(payload.passenger_in_car, 'passenger_in_car')
   const economics = parseEconomics(payload.economics)
+  const pendingTarget = context.active && context.economics === null ? context.targetHourlyIncome : null
   context.reset()
-  context.economics = economics
+  context.targetHourlyIncome = pendingTarget ?? economics?.targetHourlyIncome ?? null
+  context.economics = economics && pendingTarget !== null ? { ...economics, targetHourlyIncome: pendingTarget } : economics
   context.active = true
   context.filters = filters
   context.passenger = passenger

@@ -6,6 +6,10 @@ const filter = document.querySelector('#filter')
 const count = document.querySelector('#count')
 const empty = document.querySelector('#empty')
 const orderList = document.querySelector('#orders')
+const pagination = document.querySelector('#orders-pagination')
+const pageLabel = document.querySelector('#orders-page')
+const previous = document.querySelector('#orders-prev')
+const next = document.querySelector('#orders-next')
 const template = document.querySelector('#order')
 const bidTemplate = document.querySelector('#bid')
 
@@ -16,7 +20,9 @@ const statusLabels = {
   cancelled: 'Отменён'
 }
 
+const pageSize = 25
 let orders = []
+let page = 1
 
 function renderBids(order, list) {
   for (const bid of order.responses) {
@@ -35,8 +41,18 @@ function renderBids(order, list) {
 
 /** Обновляет ленту по текущему фильтру и сохраняет раскрытые торги при получении нового снимка. */
 export function renderOrders() {
-  const visible = orders.filter(order => !filter.value || order.status === filter.value)
-  count.textContent = `Показано: ${visible.length}`
+  const status = filter.value
+  const filtered = status ? orders.filter(order => order.status === status) : orders
+  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize))
+  page = Math.min(page, pageCount)
+  const start = (page - 1) * pageSize
+  const visible = filtered.slice(start, start + pageSize)
+  count.textContent = visible.length ? `${start + 1}–${start + visible.length} из ${filtered.length}` : '0 заказов'
+  pagination.hidden = pageCount === 1
+  const label = `Страница ${page} из ${pageCount}`
+  if (pageLabel.textContent !== label) pageLabel.textContent = label
+  previous.disabled = page === 1
+  next.disabled = page === pageCount
   empty.hidden = visible.length > 0
   empty.textContent = filter.value ? 'Нет заказов с этим статусом.' : 'Доступных заказов пока нет.'
 
@@ -83,6 +99,20 @@ export function latestReplayOrder() {
 
 export function resetOrderFilter() {
   filter.value = ''
+  page = 1
 }
 
-filter.addEventListener('change', renderOrders)
+filter.addEventListener('change', () => {
+  page = 1
+  renderOrders()
+})
+
+previous.addEventListener('click', () => {
+  page -= 1
+  renderOrders()
+})
+
+next.addEventListener('click', () => {
+  page += 1
+  renderOrders()
+})

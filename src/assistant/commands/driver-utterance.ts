@@ -4,29 +4,28 @@ import { integer, InvalidInput } from '../input.js'
 
 const rubleLimit = 2147483647
 
-export function driverUtterance(context: AssistantContext, payload: Record<string, unknown>, ts: string) {
-  if (typeof payload.text !== 'string' || !payload.text.trim() || payload.text.length > 500) {
+export function commandText(value: unknown) {
+  if (typeof value !== 'string' || !value.trim() || value.length > 500) {
     throw new InvalidInput('Ожидается текст команды до 500 символов')
   }
-  const normalized = payload.text.trim().toLowerCase().replace(/ё/g, 'е')
+  return value.trim()
+}
+
+export function driverUtterance(context: AssistantContext, payload: Record<string, unknown>, ts: string) {
+  return tryDriverUtterance(context, commandText(payload.text), ts) ??
+    [context.message('Команда не распознана. Например, скажите «ставь 400» или «до 2 км»')]
+}
+
+export function tryDriverUtterance(context: AssistantContext, phrase: string, ts: string) {
+  const normalized = phrase.toLowerCase().replace(/ё/g, 'е')
   const target = /\s+заказ\s+(\d+)$/.exec(normalized)
   const text = target ? normalized.slice(0, target.index) : normalized
   const bid = /^(?:ставь|ставка|предложи)\s+(\d+)(?:\s*(?:₽|р\.?|руб\.?|рублей))?$/.exec(text)
   const accept = /^(?:бери|беру|принимай|принять|давай|да)$/.test(text)
   const skip = /^(?:пропусти|пропуск|скип|не надо|нет)$/.test(text)
   if (bid || accept || skip) {
-    const notification = context.activeNotification(ts)
-    const available = new Map(context.feed)
-    // Уведомление может содержать цену, отличную от цены в ленте.
-    if (notification) available.set(notification.order_id, notification)
-    for (const orderId of context.decisions) available.delete(orderId)
-
-    const relevant = new Set([notification?.order_id, context.lastRecommended]
-      .filter((id): id is number => id != null && available.has(id)))
-    const contextualId = relevant.size === 1 ? relevant.values().next().value :
-      relevant.size === 0 && available.size === 1 ? available.keys().next().value : undefined
-    const orderId = target ? integer(Number(target[1]), 'order_id', 1) : contextualId
-    const order = orderId === undefined ? undefined : available.get(orderId)
+    const orderId = target ? integer(Number(target[1]), 'order_id', 1) : undefined
+    const { order } = context.resolveOrder(ts, orderId)
     if (!order) return [context.message(target ? 'Этот заказ недоступен' :
       'Уточните номер заказа, например «ставь 400 заказ 101»')]
 
@@ -54,7 +53,7 @@ export function driverUtterance(context: AssistantContext, payload: Record<strin
   } else if (/^(?:сброс|сбрось|покажи все|очисти)(?: фильтры)?$/.test(text)) {
     context.filters = defaultFilters()
   } else {
-    return [context.message('Команда не распознана. Например, скажите «ставь 400» или «до 2 км»')]
+    return null
   }
   return [
     { type: 'state_sync', payload: { filters: context.filters } },

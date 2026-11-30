@@ -42,12 +42,14 @@ CREATE TABLE IF NOT EXISTS responses (
     CHECK ((decision = 'decline') = (price IS NULL))
 );
 
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS completed_at timestamptz;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS replayed boolean NOT NULL DEFAULT false;
 ALTER TABLE responses ADD COLUMN IF NOT EXISTS replayed boolean NOT NULL DEFAULT false;
 
 CREATE INDEX IF NOT EXISTS orders_passenger_created_idx ON orders (passenger_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS orders_open_created_idx ON orders (created_at DESC) WHERE status = 'open';
 CREATE INDEX IF NOT EXISTS orders_driver_created_idx ON orders (driver_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS orders_driver_completed_idx ON orders (driver_id) WHERE status = 'completed';
 CREATE UNIQUE INDEX IF NOT EXISTS orders_one_assignment_per_driver_idx
     ON orders (driver_id) WHERE status = 'assigned';
 

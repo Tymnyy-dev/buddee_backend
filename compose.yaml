@@ -9,10 +9,13 @@ services:
       REPLAY_DRIVER_KEY: "${REPLAY_DRIVER_KEY:-}"
       DATABASE_URL: "postgresql://${DB_USER:-buddee_backend}:${DB_PASSWORD:?Set DB_PASSWORD in .env}@postgres:5432/buddee"
       PRICING_SOURCE_DATABASE_URL: "postgresql://${DB_USER:-buddee_backend}:${DB_PASSWORD:?Set DB_PASSWORD in .env}@postgres:5432/buddee_sim"
+      LLM_CACHE_DIR: /home/node/llm-cache
       HOST: 0.0.0.0
       PORT: 8080
     ports:
       - "127.0.0.1:8080:8080"
+    volumes:
+      - llm-model-cache:/home/node/llm-cache
     networks:
       - buddee
 
@@ -20,3 +23,6 @@ networks:
   buddee:
     external: true
     name: "${BUDDEE_NETWORK:-buddee_shared}"
+
+volumes:
+  llm-model-cache:

@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 const assetFiles = [
   ['/', 'index.html', 'text/html'],
   ['/dashboard.css', 'dashboard.css', 'text/css'],
-  ...['dashboard', 'format', 'orders', 'order-analytics', 'shifts', 'pricing', 'pricing-view'].map(name =>
+  ...['dashboard', 'format', 'orders', 'order-analytics', 'shifts', 'pricing', 'pricing-view', 'llm-tools'].map(name =>
     [`/${name}.js`, `${name}.js`, 'text/javascript'] as const
   )
 ] as const

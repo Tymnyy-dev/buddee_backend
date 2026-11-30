@@ -67,7 +67,7 @@ interface Observations {
   zones: Map<string, Set<number>>
 }
 
-async function readObservations(client: PoolClient, cutoff: string): Promise<Observations> {
+export async function readObservations(client: PoolClient, cutoff: string): Promise<Observations> {
   const { rows } = await client.query<{ zone: string; day: number }>(`
     SELECT zone, day - date '1970-01-01' AS day
     FROM pricing.recommendation_demand
@@ -161,7 +161,7 @@ async function buildHistory(client: PoolClient, from: string, to: string | null,
   return output
 }
 
-async function withHistorySnapshot<T>(pool: Pool, read: (client: PoolClient) => Promise<T>, missing: T): Promise<T> {
+export async function withHistorySnapshot<T>(pool: Pool, read: (client: PoolClient) => Promise<T>, missing: T): Promise<T> {
   const client = await pool.connect()
   try {
     await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY')

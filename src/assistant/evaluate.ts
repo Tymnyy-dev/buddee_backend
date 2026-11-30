@@ -1,28 +1,45 @@
+import type { EconomicsSettings } from '../pricing/model.js'
 import { parsePricingOrder } from '../pricing/recommendation-input.js'
 import { getRecommendation } from '../pricing/runtime.js'
 import type { AssistantContext, WireReply } from './context.js'
 import type { Order } from './input.js'
 
-async function evaluate(order: Order, context: AssistantContext, ts: string) {
-  const { min_price, max_pickup_m, excluded_zones } = context.filters
-  const { passenger_price: price, pickup_m: pickup, trip_distance_m: distance, trip_duration_s: duration } = order
-  if (min_price !== null && (price === null || price < min_price)) return { reason: 'Цена ниже порога или неизвестна' }
-  if (max_pickup_m !== null && pickup > max_pickup_m) return { reason: 'Подача превышает лимит' }
-  if (order.to_zone !== null && excluded_zones.includes(order.to_zone)) return { reason: 'Зона назначения исключена' }
+export async function recommendAssistantOrder(order: Order, context: AssistantContext, ts: string) {
+  const { pickup_m: pickup, trip_distance_m: distance, trip_duration_s: duration } = order
   if (!context.economics || distance === null || distance <= 0 || duration === null || duration <= 0 ||
-      (pickup !== 0 && order.pickup_duration_s === null)) return { reason: 'Недостаточно данных для оценки' }
+      (pickup !== 0 && order.pickup_duration_s === null)) return null
 
-  const result = await getRecommendation(parsePricingOrder({
+  return priceAssistantOrder(order, ts, context.economics)
+}
+
+export async function priceAssistantOrder(order: Order, ts: string, economics: EconomicsSettings | null) {
+  return getRecommendation(toPricingOrder(order, ts, economics))
+}
+
+export function toPricingOrder(order: Order, ts: string, economics: EconomicsSettings | null) {
+  const { passenger_price: price, pickup_m: pickup, trip_distance_m: distance, trip_duration_s: duration } = order
+  return parsePricingOrder({
     orderId: String(order.order_id),
     createdAt: new Date(Date.parse((order.created_ts ?? ts).replace(' ', 'T') + 'Z')).toISOString(),
-    routeDistanceKm: distance / 1000,
-    routeDurationMinutes: duration / 60,
+    routeDistanceKm: distance ? distance / 1000 : null,
+    routeDurationMinutes: duration ? duration / 60 : null,
     pickupDistanceKm: pickup / 1000,
     pickupDurationMinutes: order.pickup_duration_s === null ? null : order.pickup_duration_s / 60,
     passengerPrice: price || null,
     destinationZone: order.to_zone?.toString(),
-    economics: context.economics
-  }))
+    economics
+  })
+}
+
+async function evaluate(order: Order, context: AssistantContext, ts: string) {
+  const { min_price, max_pickup_m, excluded_zones } = context.filters
+  const { passenger_price: price, pickup_m: pickup } = order
+  if (min_price !== null && (price === null || price < min_price)) return { reason: 'Цена ниже порога или неизвестна' }
+  if (max_pickup_m !== null && pickup > max_pickup_m) return { reason: 'Подача превышает лимит' }
+  if (order.to_zone !== null && excluded_zones.includes(order.to_zone)) return { reason: 'Зона назначения исключена' }
+  const result = await recommendAssistantOrder(order, context, ts)
+  if (!result || !context.economics) return { reason: 'Недостаточно данных для оценки' }
+
   const bid = result.pricing.recommendedPrice
   const { operatingCost, totalDurationMinutes } = result.economics
   if (bid === null || operatingCost === null || !totalDurationMinutes) return { reason: 'Недостаточно исторических аналогов' }

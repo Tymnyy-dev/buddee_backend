@@ -19,7 +19,8 @@ const driveeWss = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024, 
 server.on('upgrade', (request, socket, head) => {
   if (request.url === '/ws/shift') {
     if (driveeOriginAllowed(request)) {
-      driveeWss.handleUpgrade(request, socket, head, startAssistantSocket)
+      const actor = authenticate(request.headers.authorization)
+      driveeWss.handleUpgrade(request, socket, head, ws => startAssistantSocket(ws, actor))
     } else {
       socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
     }
