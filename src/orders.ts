@@ -30,6 +30,7 @@ interface OrderResponse {
   decision: 'accept' | 'counter' | 'decline'
   price: number | null
   updatedAt: string
+  replayed: boolean
 }
 
 export interface OrderSnapshot {
@@ -41,11 +42,12 @@ export interface OrderSnapshot {
   driverId: string | null
   finalPrice: number | null
   createdAt: Date
+  replayed: boolean
   responses: OrderResponse[]
 }
 
 type DashboardOrder = Pick<OrderSnapshot,
-  'id' | 'pickup' | 'destination' | 'offeredPrice' | 'status' | 'driverId' | 'finalPrice' | 'createdAt' | 'responses'
+  'id' | 'pickup' | 'destination' | 'offeredPrice' | 'status' | 'driverId' | 'finalPrice' | 'createdAt' | 'replayed' | 'responses'
 >
 
 const roles = new Map<string, Actor['role']>([
@@ -82,15 +84,24 @@ function price(value: unknown): number {
   return value
 }
 
+function replayTimestamp(value: unknown): string | null {
+  if (value === undefined) return null
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value)) {
+    const time = new Date(value)
+    if (Number.isFinite(time.getTime()) && time.toISOString() === value && time.getUTCFullYear() > 0) return value
+  }
+  throw new RequestError('invalid_replay_time', 'Expected replayAt in UTC ISO format with milliseconds')
+}
+
 export async function listOrders(pool: Pool, actor: Actor): Promise<OrderSnapshot[]> {
   const { rows } = await pool.query<OrderSnapshot>(`
     SELECT o.id, o.pickup, o.destination, o.offered_price AS "offeredPrice",
            o.status, o.driver_id AS "driverId", o.final_price AS "finalPrice",
-           o.created_at AS "createdAt",
+           o.created_at AS "createdAt", o.replayed,
            COALESCE((
              SELECT jsonb_agg(jsonb_build_object(
                'driverId', r.driver_id, 'decision', r.decision,
-               'price', r.price, 'updatedAt', r.updated_at
+               'price', r.price, 'updatedAt', r.updated_at, 'replayed', r.replayed
              ) ORDER BY r.updated_at, r.driver_id)
              FROM responses r
              WHERE r.order_id = o.id AND (
@@ -118,11 +129,11 @@ export async function listDashboardOrders(pool: Pool): Promise<DashboardOrder[]>
   const { rows } = await pool.query<DashboardOrder>(`
     SELECT o.id, o.pickup, o.destination, o.offered_price AS "offeredPrice",
            o.status, o.driver_id AS "driverId", o.final_price AS "finalPrice",
-           o.created_at AS "createdAt",
+           o.created_at AS "createdAt", o.replayed,
            COALESCE((
              SELECT jsonb_agg(jsonb_build_object(
                'driverId', r.driver_id, 'decision', r.decision,
-               'price', r.price, 'updatedAt', r.updated_at
+               'price', r.price, 'updatedAt', r.updated_at, 'replayed', r.replayed
              ) ORDER BY r.updated_at, r.driver_id)
              FROM responses r
              WHERE r.order_id = o.id AND r.decision <> 'decline'
@@ -211,17 +222,19 @@ export async function changeOrder(pool: Pool, actor: Actor, data: Command): Prom
   if (data.type === 'order.create') {
     requireRole(actor, 'passenger')
     const { rows: [created] } = await pool.query<{ id: string }>(`
-      INSERT INTO orders (id, passenger_id, create_request_id, pickup, destination, offered_price)
-      VALUES ($1, $2, $3, $4, $5, $6)
+      INSERT INTO orders (id, passenger_id, create_request_id, pickup, destination, offered_price, created_at, replayed)
+      VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7::timestamptz, now()), $7 IS NOT NULL)
       ON CONFLICT (passenger_id, create_request_id) DO UPDATE
       SET create_request_id = EXCLUDED.create_request_id
       WHERE orders.pickup = EXCLUDED.pickup
         AND orders.destination = EXCLUDED.destination
         AND orders.offered_price = EXCLUDED.offered_price
+        AND orders.replayed = EXCLUDED.replayed
+        AND (NOT orders.replayed OR orders.created_at = EXCLUDED.created_at)
       RETURNING id
     `, [
       randomUUID(), actor.id, data.requestId,
-      address(data.pickup), address(data.destination), price(data.price)
+      address(data.pickup), address(data.destination), price(data.price), replayTimestamp(data.replayAt)
     ])
     if (!created) throw new RequestError('request_conflict', 'requestId was used for another order')
     return created.id
@@ -296,11 +309,12 @@ async function respond(client: PoolClient, actor: Actor, data: Command, order: L
   if (decision === 'accept') proposedPrice = order.offered_price
   if (decision === 'counter') proposedPrice = price(data.price)
   await client.query(`
-    INSERT INTO responses (order_id, driver_id, decision, price)
-    VALUES ($1, $2, $3, $4)
+    INSERT INTO responses (order_id, driver_id, decision, price, updated_at, replayed)
+    VALUES ($1, $2, $3, $4, COALESCE($5::timestamptz, now()), $5 IS NOT NULL)
     ON CONFLICT (order_id, driver_id) DO UPDATE
-    SET decision = EXCLUDED.decision, price = EXCLUDED.price, updated_at = now()
-  `, [order.id, actor.id, decision, proposedPrice])
+    SET decision = EXCLUDED.decision, price = EXCLUDED.price,
+        updated_at = EXCLUDED.updated_at, replayed = EXCLUDED.replayed
+  `, [order.id, actor.id, decision, proposedPrice, actor.historical ? replayTimestamp(data.replayAt) : null])
 }
 
 async function selectDriver(client: PoolClient, data: Command, order: LockedOrder) {

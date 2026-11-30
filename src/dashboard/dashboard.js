@@ -27,6 +27,7 @@ const money = new Intl.NumberFormat('ru-RU', {
   style: 'currency', currency: 'RUB', maximumFractionDigits: 0
 })
 const date = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeStyle: 'short' })
+const replayDate = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' })
 let session
 let orders = []
 
@@ -45,7 +46,7 @@ function renderBids(order, list) {
       ? 'Выбран пассажиром'
       : bid.decision === 'accept' ? 'Цена пассажира' : 'Встречная цена'
     field('time').dateTime = bid.updatedAt
-    field('time').textContent = date.format(new Date(bid.updatedAt))
+    field('time').textContent = (bid.replayed ? replayDate : date).format(new Date(bid.updatedAt))
     list.append(row)
   }
 }
@@ -92,7 +93,7 @@ function render() {
     field('status').textContent = statusLabels[order.status] ?? order.status
     field('status').dataset.status = order.status
     field('date').dateTime = order.createdAt
-    field('date').textContent = date.format(new Date(order.createdAt))
+    field('date').textContent = (order.replayed ? replayDate : date).format(new Date(order.createdAt))
     const details = row.querySelector('details')
     details.dataset.id = order.id
     details.hidden = order.responses.length === 0
