@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Заказы · Buddee</title>
+  <link rel="stylesheet" href="/dashboard.css">
+  <script src="/dashboard.js" type="module"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="shell bar">
+      <div class="brand"><strong>buddee<span>.</span></strong><span class="product">Заказы</span></div>
+      <button type="button" id="exit" hidden>Выйти</button>
+    </div>
+  </header>
+  <main class="shell">
+    <div class="heading">
+      <h1>Заказы</h1>
+      <p class="connection" id="connection" role="status"></p>
+    </div>
+    <form id="login" class="panel login">
+      <h2>Вход в панель заказов</h2>
+      <label for="token">Токен панели</label>
+      <input id="token" type="password" autocomplete="off" required>
+      <button class="primary">Подключиться</button>
+    </form>
+    <section id="shifts" class="panel shift-panel" aria-labelledby="shift-heading" hidden>
+      <h2 id="shift-heading">Смены водителей</h2>
+      <p id="shifts-empty" class="empty">Событий пока нет.</p>
+      <ol id="shift-events" class="shift-events" tabindex="0" aria-label="События смен"></ol>
+    </section>
+    <section id="feed" class="panel" aria-label="Список заказов" hidden>
+      <div class="toolbar">
+        <label for="filter">Статус</label>
+        <select id="filter">
+          <option value="">Все заказы</option>
+          <option value="open">Открытые</option>
+          <option value="assigned">Назначенные</option>
+          <option value="completed">Завершённые</option>
+          <option value="cancelled">Отменённые</option>
+        </select>
+        <span id="count"></span>
+        <button type="button" class="danger" id="clear">Очистить историю</button>
+      </div>
+      <p id="clear-result" class="action-result" role="status" hidden></p>
+      <p id="empty" class="empty" hidden></p>
+      <ul id="orders" class="orders"></ul>
+    </section>
+  </main>
+  <template id="order">
+    <li class="order">
+      <div class="route">
+        <div><span class="label">Откуда</span><strong data-field="pickup"></strong></div>
+        <div><span class="label">Куда</span><strong data-field="destination"></strong></div>
+      </div>
+      <div class="summary">
+        <span class="badge" data-field="status"></span>
+      </div>
+      <time class="label" data-field="date"></time>
+      <dl class="result">
+        <div><dt class="label">Начальная цена</dt><dd data-field="offered"></dd></div>
+        <div><dt class="label">Итоговая цена</dt><dd data-field="final"></dd></div>
+        <div><dt class="label">Выбранный водитель</dt><dd data-field="driver"></dd></div>
+      </dl>
+      <details class="bids">
+        <summary data-field="bids-title"></summary>
+        <ol class="bid-list" data-field="bids"></ol>
+      </details>
+    </li>
+  </template>
+  <template id="shift-event">
+    <li class="shift-event">
+      <strong data-shift="driver"></strong>
+      <span class="badge" data-shift="kind"></span>
+      <time class="label" data-shift="time"></time>
+    </li>
+  </template>
+  <template id="bid">
+    <li class="bid">
+      <strong data-bid="driver"></strong>
+      <span data-bid="price"></span>
+      <span class="label" data-bid="decision"></span>
+      <time class="label" data-bid="time"></time>
+    </li>
+  </template>
+</body>
+</html>
