@@ -76,6 +76,21 @@ export async function changeShift(
       }
       await client.query(
         `
+        INSERT INTO driver_skipped_orders (driver_id, order_id)
+        SELECT f.driver_id, f.order_id
+        FROM driver_order_offers f
+        JOIN orders o ON o.id = f.order_id
+        WHERE f.driver_id = $1 AND f.hidden
+          AND o.status = 'open'
+          AND NOT EXISTS (SELECT 1 FROM responses r
+            WHERE r.driver_id = f.driver_id AND r.order_id = f.order_id
+              AND r.decision IN ('accept', 'counter'))
+        ON CONFLICT DO NOTHING
+        `,
+        [actor.id],
+      );
+      await client.query(
+        `
         DELETE FROM responses r USING orders o
         WHERE r.driver_id = $1 AND r.order_id = o.id AND o.status = 'open'
       `,

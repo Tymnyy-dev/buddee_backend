@@ -65,5 +65,7 @@ export async function listDashboardOrders(
 
 /** Removes stored order history from the supplied database. */
 export async function clearOrderHistory(pool: Pool): Promise<void> {
-  await pool.query('TRUNCATE TABLE orders, responses');
+  await pool.query(
+    'TRUNCATE TABLE orders, responses, driver_order_offers, driver_skipped_orders',
+  );
 }

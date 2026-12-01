@@ -32,6 +32,40 @@ CREATE TABLE IF NOT EXISTS orders (
     )
 );
 
+CREATE TABLE IF NOT EXISTS driver_order_offers (
+    driver_id text NOT NULL REFERENCES driver_shifts(driver_id) ON DELETE CASCADE,
+    order_id uuid NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    distance_km double precision NOT NULL CHECK (distance_km >= 0),
+    offer_id uuid NOT NULL DEFAULT gen_random_uuid(),
+    hidden boolean NOT NULL DEFAULT false,
+    PRIMARY KEY (driver_id, order_id)
+);
+
+ALTER TABLE driver_order_offers
+    ADD COLUMN IF NOT EXISTS recommended boolean NOT NULL DEFAULT false,
+    ADD COLUMN IF NOT EXISTS offer_id uuid NOT NULL DEFAULT gen_random_uuid(),
+    ADD COLUMN IF NOT EXISTS hidden boolean NOT NULL DEFAULT false;
+
+-- Preserve already hidden offers when upgrading from server-side expiry.
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM pg_attribute
+        WHERE attrelid = 'driver_order_offers'::regclass
+          AND attname = 'expires_at' AND NOT attisdropped
+    ) THEN
+        UPDATE driver_order_offers SET hidden = true WHERE expires_at <= now();
+        ALTER TABLE driver_order_offers DROP COLUMN expires_at;
+    END IF;
+END $$;
+
+-- Kept across shifts and cleared together with order history.
+CREATE TABLE IF NOT EXISTS driver_skipped_orders (
+    driver_id text NOT NULL,
+    order_id uuid NOT NULL,
+    PRIMARY KEY (driver_id, order_id)
+);
+
 CREATE TABLE IF NOT EXISTS responses (
     order_id uuid NOT NULL REFERENCES orders(id),
     driver_id text NOT NULL,

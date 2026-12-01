@@ -65,6 +65,8 @@ export async function changeOrder(
   pool: Pool,
   actor: Actor,
   data: Command,
+  requireCurrentOffer = false,
+  offerId?: string,
 ): Promise<string> {
   if (data.type === 'order.create') {
     requireRole(actor, 'passenger');
@@ -164,6 +166,32 @@ export async function changeOrder(
         case 'order.respond':
           if (!actor.historical) {
             await requireActiveShift(client, actor.id);
+          }
+          if (requireCurrentOffer) {
+            const {rows: [offer]} = await client.query<{
+              current: boolean;
+              responded_price: number | null;
+            }>(
+              `SELECT
+                EXISTS (SELECT 1 FROM driver_order_offers
+                  WHERE driver_id = $1 AND order_id = $2
+                    AND NOT hidden
+                    AND ($3::uuid IS NULL OR offer_id = $3)) AS current,
+                (SELECT price FROM responses
+                  WHERE driver_id = $1 AND order_id = $2
+                    AND decision IN ('accept', 'counter')) AS responded_price`,
+              [actor.id, order.id, offerId ?? null],
+            );
+            const proposed = data.decision === 'counter'
+              ? price(data.price)
+              : order.offered_price;
+            if (offer?.responded_price != null) {
+              if (offer.responded_price === proposed) break;
+              throw new RequestError('offer_already_responded', 'Price already sent');
+            }
+            if (!offer?.current) {
+              throw new RequestError('order_unavailable', 'Order offer is unavailable');
+            }
           }
           await respond(client, actor, data, order);
           break;

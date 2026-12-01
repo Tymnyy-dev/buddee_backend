@@ -13,6 +13,8 @@ const pricingRoute =
   document.querySelector<HTMLSelectElement>('#pricing-route')!;
 const pricingZone = document.querySelector<HTMLSelectElement>('#pricing-zone')!;
 
+const PRICING_REFRESH_INTERVAL_MS = 15 * 60 * 1000;
+
 let pinnedOrder: DashboardOrderFrame | undefined;
 let preferredRoute: string | undefined;
 let preferredZone: string | undefined;
@@ -20,9 +22,17 @@ let pricingRequest: AbortController | undefined;
 let pricingKey: string | undefined;
 let latestOrder: DashboardOrderFrame | undefined;
 let token: string | undefined;
+let lastPricingRequestAt = -Infinity;
+let pricingRefreshTimer: number | undefined;
+
+function cancelPricingRefresh() {
+  window.clearTimeout(pricingRefreshTimer);
+  pricingRefreshTimer = undefined;
+}
 
 /** Привязывает статистику к закреплённому заказу или к самому позднему заказу по времени симуляции. */
 async function updatePricing(force = false) {
+  cancelPricingRefresh();
   const order = pinnedOrder ?? latestOrder;
   const at = order?.createdAt;
   pricingLive.hidden = !pinnedOrder;
@@ -55,6 +65,7 @@ async function updatePricing(force = false) {
     return;
   }
   pricingKey = key;
+  lastPricingRequestAt = performance.now();
   // Старый запрос больше не нужен после смены среза или фильтра.
   pricingRequest?.abort();
   const request = new AbortController();
@@ -102,10 +113,26 @@ async function updatePricing(force = false) {
 }
 
 function resetPricingRequest() {
+  cancelPricingRefresh();
   pricingRequest?.abort();
   pricingRequest = undefined;
   pricingKey = undefined;
+  lastPricingRequestAt = -Infinity;
   pricingData.hidden = true;
+}
+
+function refreshLivePricing() {
+  cancelPricingRefresh();
+  const remaining =
+    lastPricingRequestAt + PRICING_REFRESH_INTERVAL_MS - performance.now();
+  if (latestOrder && remaining > 0) {
+    pricingRefreshTimer = window.setTimeout(
+      refreshLivePricing,
+      Math.ceil(remaining),
+    );
+    return;
+  }
+  void updatePricing();
 }
 
 pricingLive.addEventListener('click', () => {
@@ -139,7 +166,9 @@ export function showPricing(
   latestOrder = order;
   token = sessionToken;
   pricing.hidden = false;
-  void updatePricing();
+  if (!pinnedOrder && (!latestOrder || pricingRefreshTimer === undefined)) {
+    refreshLivePricing();
+  }
 }
 
 /** Returns pricing to the most recent replay order. */

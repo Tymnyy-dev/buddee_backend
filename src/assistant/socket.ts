@@ -8,6 +8,7 @@ import type {WireReply} from './context.js';
 import {callLlmTool, listLlmTools} from './llm-tools.js';
 import {isControlMutation} from './control.js';
 import {InvalidInput, record, timestamp} from './input.js';
+import {acceptBuddeeOffer, hideBuddeeOffer, readBuddeeOrders} from './commands/buddee-orders.js';
 import {audioUnsupported} from './commands/audio.js';
 import {driverStateChanged} from './commands/driver-state-changed.js';
 import {
@@ -89,6 +90,19 @@ export function startAssistantSocket(ws: WebSocket, actor?: Actor) {
         throw new InvalidInput('Ожидается тип команды');
       }
       const ts = timestamp(data.ts);
+      if (data.type === 'buddee_accept' || data.type === 'buddee_hide') {
+        const command = record(data.payload);
+        const payload = data.type === 'buddee_accept'
+          ? await acceptBuddeeOffer(actor, command, eventId)
+          : await hideBuddeeOffer(actor, command);
+        send(ws, {type: data.type, reply_to_event_id: eventId, ts, payload});
+        return;
+      }
+      if (data.type === 'buddee_orders') {
+        const payload = await readBuddeeOrders(actor, record(data.payload));
+        send(ws, {type: 'buddee_orders', reply_to_event_id: eventId, ts, payload});
+        return;
+      }
       if (audioCommands.has(data.type)) {
         if (data.type === 'audio_start' || !audioErrorSent) {
           send(ws, {...audioUnsupported(), reply_to_event_id: eventId, ts});

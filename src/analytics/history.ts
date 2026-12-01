@@ -89,6 +89,23 @@ async function typicalRoute(
   return result!;
 }
 
+/** Reads representative trip distance and duration for a known route. */
+export async function readHistoricalRoute(
+  client: PoolClient,
+  from: string,
+  to: string,
+  createdAt: Date,
+  cutoff: string,
+) {
+  const weekend = isWeekend(Math.floor(createdAt.getTime() / dayMs));
+  const route = await typicalRoute(
+    client, from, to, weekend ? 'weekend' : 'weekday',
+    createdAt.getUTCHours(), cutoff,
+  );
+  if (route.samples < MIN_ROUTE_SAMPLES) return null;
+  return route;
+}
+
 interface Observations {
   days: number[];
   zones: Map<string, Set<number>>;
@@ -185,6 +202,22 @@ async function assessDemandWindow(
       .map((row) => row.zone)
       .filter((name) => knownZones.has(name)),
   });
+}
+
+/** Scores the first 30 minutes after arrival using only as-of observations. */
+export async function assessHistoricalArrivalDemand(
+  client: PoolClient,
+  zone: string,
+  arrivalAt: number,
+  cutoff: string,
+) {
+  const arrivalDay = Math.floor(arrivalAt / dayMs);
+  const minute = (arrivalAt - arrivalDay * dayMs) / MINUTE_MS;
+  const observations = await readObservations(client, cutoff);
+  return assessDemandWindow(
+    client, zone, isWeekend(arrivalDay) ? 'weekend' : 'weekday',
+    minute, 30, observations,
+  );
 }
 
 async function demand(

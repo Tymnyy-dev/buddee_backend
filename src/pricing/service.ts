@@ -89,7 +89,8 @@ export async function readPricingSnapshot(client: PoolClient) {
   return rows[0];
 }
 
-function wallTime(time: number) {
+/** Formats an epoch time for the historical timestamp columns. */
+export function wallTime(time: number) {
   return new Date(time).toISOString().slice(0, -1);
 }
 
@@ -98,19 +99,24 @@ export async function loadTrips(
   client: PoolClient,
   order: Order,
   asOf: number,
+  includeAcceptedBids = false,
 ) {
   if (order.routeDistanceKm === null) {
     return [];
   }
   const range = config.levels.at(-1)![1]!;
-  const {rows} = await client.query<Trip>(
+  const {rows} = await client.query<Trip & {acceptedBidPrice: number | null}>(
     `
     SELECT id, extract(epoch FROM created_at)::float8 * 1000 AS "createdAt",
            extract(epoch FROM completed_at)::float8 * 1000 AS "completedAt",
-           final_price AS price, route_km AS "routeDistanceKm", route_min AS "routeDurationMinutes",
+           COALESCE(final_price, 0) AS price,
+           accepted_bid_price AS "acceptedBidPrice", route_km AS "routeDistanceKm", route_min AS "routeDurationMinutes",
            pickup_km AS "pickupDistanceKm", pickup_min AS "pickupDurationMinutes"
     FROM pricing.trip_features
-    WHERE final_price IS NOT NULL AND completed_at < $1 AND id <> $2
+    WHERE ${includeAcceptedBids
+      ? '(final_price > 0 OR accepted_bid_price > 0) AND completed_at IS NOT NULL'
+      : 'final_price IS NOT NULL'}
+      AND completed_at < $1 AND created_at < $1 AND id <> $2
       AND route_km BETWEEN $3 AND $4
   `,
     [

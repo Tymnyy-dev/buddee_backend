@@ -1,6 +1,8 @@
 services:
   backend:
-    build: .
+    build:
+      context: .
+      network: host
     env_file:
       - .env.example
       - path: .env

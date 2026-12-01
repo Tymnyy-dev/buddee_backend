@@ -25,8 +25,9 @@ const driveeWss = new WebSocketServer({
 });
 server.on('upgrade', (request, socket, head) => {
   if (request.url === '/ws/shift') {
-    if (driveeOriginAllowed(request)) {
-      const actor = authenticate(request.headers.authorization);
+    const actor = authenticate(request.headers.authorization);
+    if (driveeOriginAllowed(request) ||
+        (request.headers.origin === undefined && actor?.role === 'driver')) {
       driveeWss.handleUpgrade(request, socket, head, (ws) =>
         startAssistantSocket(ws, actor),
       );

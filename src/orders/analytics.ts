@@ -37,7 +37,7 @@ function zone(address: string) {
 }
 
 async function findReplayRoute(
-  order: AnalyticsOrder,
+  order: Pick<AnalyticsOrder, 'createdAt' | 'passengerPrice'>,
   from: string,
   to: string,
 ) {
@@ -77,6 +77,17 @@ async function findReplayRoute(
     );
     return {status: 'SOURCE_UNAVAILABLE' as const, route: null};
   }
+}
+
+/** Reads the measured trip distance from an unambiguous simulator record. */
+export async function readReplayRouteDistance(
+  order: Pick<AnalyticsOrder, 'pickup' | 'destination' | 'createdAt' | 'passengerPrice'>,
+): Promise<number | null> {
+  const from = zone(order.pickup);
+  const to = zone(order.destination);
+  if (!from || !to) return null;
+  const {route} = await findReplayRoute(order, from, to);
+  return route?.routeDistanceKm ?? null;
 }
 
 /** Serves route analytics for the requested order. */
