@@ -1,10 +1,14 @@
-import type { Pool } from 'pg'
-import type { Actor } from '../domain/request.js'
-import type { DashboardOrder, OrderSnapshot } from './types.js'
+import type {Pool} from 'pg';
+import type {Actor} from '../domain/request.js';
+import type {DashboardOrder, OrderSnapshot} from './types.js';
 
 /** Возвращает ленту участника. Пассажир видит свои заказы, водитель — свои назначения и доступные ему открытые заказы. */
-export async function listOrders(pool: Pool, actor: Actor): Promise<OrderSnapshot[]> {
-  const { rows } = await pool.query<OrderSnapshot>(`
+export async function listOrders(
+  pool: Pool,
+  actor: Actor,
+): Promise<OrderSnapshot[]> {
+  const {rows} = await pool.query<OrderSnapshot>(
+    `
     SELECT o.id, o.pickup, o.destination, o.offered_price AS "offeredPrice",
            o.status, o.driver_id AS "driverId", o.final_price AS "finalPrice",
            o.created_at AS "createdAt", o.replayed,
@@ -31,12 +35,17 @@ export async function listOrders(pool: Pool, actor: Actor): Promise<OrderSnapsho
        )))
     ORDER BY (o.status IN ('open', 'assigned')) DESC, o.created_at DESC, o.id
     LIMIT 100
-  `, [actor.id, actor.role, actor.historical === true])
-  return rows
+  `,
+    [actor.id, actor.role, actor.historical === true],
+  );
+  return rows;
 }
 
-export async function listDashboardOrders(pool: Pool): Promise<DashboardOrder[]> {
-  const { rows } = await pool.query<DashboardOrder>(`
+/** Lists order snapshots for the administrator dashboard. */
+export async function listDashboardOrders(
+  pool: Pool,
+): Promise<DashboardOrder[]> {
+  const {rows} = await pool.query<DashboardOrder>(`
     SELECT o.id, o.pickup, o.destination, o.offered_price AS "offeredPrice",
            o.status, o.driver_id AS "driverId", o.final_price AS "finalPrice",
            o.created_at AS "createdAt", o.replayed,
@@ -50,10 +59,11 @@ export async function listDashboardOrders(pool: Pool): Promise<DashboardOrder[]>
            ), '[]'::jsonb) AS responses
     FROM orders o
     ORDER BY o.created_at DESC, o.id
-  `)
-  return rows
+  `);
+  return rows;
 }
 
+/** Removes stored order history from the supplied database. */
 export async function clearOrderHistory(pool: Pool): Promise<void> {
-  await pool.query('TRUNCATE TABLE orders, responses')
+  await pool.query('TRUNCATE TABLE orders, responses');
 }

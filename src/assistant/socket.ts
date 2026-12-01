@@ -1,33 +1,49 @@
-import { InvalidPricingInput } from '../pricing/recommendation-input.js'
-import type { Actor } from '../domain/request.js'
-import type { IncomingMessage } from 'node:http'
-import type { RawData, WebSocket } from 'ws'
-import { send, startSession } from '../server/session.js'
-import { AssistantContext } from './context.js'
-import type { WireReply } from './context.js'
-import { callLlmTool, listLlmTools } from './llm-tools.js'
-import { isControlMutation } from './control.js'
-import { InvalidInput, record, timestamp } from './input.js'
-import { audioUnsupported } from './commands/audio.js'
-import { driverStateChanged } from './commands/driver-state-changed.js'
-import { commandText, driverUtterance, tryDriverUtterance } from './commands/driver-utterance.js'
-import { feedUpdate } from './commands/feed-update.js'
-import { notificationExpired } from './commands/notification-expired.js'
-import { notification } from './commands/notification.js'
-import { shiftEnd } from './commands/shift-end.js'
-import { shiftStart } from './commands/shift-start.js'
-import { handleLanguage } from './language/commands.js'
-import { languageEnabled } from './language/inference.js'
+import {InvalidPricingInput} from '../pricing/recommendation-input.js';
+import type {Actor} from '../domain/request.js';
+import type {IncomingMessage} from 'node:http';
+import type {RawData, WebSocket} from 'ws';
+import {send, startSession} from '../server/session.js';
+import {AssistantContext} from './context.js';
+import type {WireReply} from './context.js';
+import {callLlmTool, listLlmTools} from './llm-tools.js';
+import {isControlMutation} from './control.js';
+import {InvalidInput, record, timestamp} from './input.js';
+import {audioUnsupported} from './commands/audio.js';
+import {driverStateChanged} from './commands/driver-state-changed.js';
+import {
+  commandText,
+  driverUtterance,
+  tryDriverUtterance,
+} from './commands/driver-utterance.js';
+import {feedUpdate} from './commands/feed-update.js';
+import {notificationExpired} from './commands/notification-expired.js';
+import {notification} from './commands/notification.js';
+import {shiftEnd} from './commands/shift-end.js';
+import {shiftStart} from './commands/shift-start.js';
+import {handleLanguage} from './language/commands.js';
+import {languageEnabled} from './language/inference.js';
 
-const origins = new Set((process.env.DRIVEE_ALLOWED_ORIGINS ??
-  'http://localhost:5173,http://127.0.0.1:5173').split(',').map(origin => origin.trim()).filter(Boolean))
+const origins = new Set(
+  (
+    process.env.DRIVEE_ALLOWED_ORIGINS ??
+    'http://localhost:5173,http://127.0.0.1:5173'
+  )
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean),
+);
 
+/** Checks an upgrade request against the Drivee origin allowlist. */
 export function driveeOriginAllowed(request: IncomingMessage) {
-  const origin = request.headers.origin
-  return origin !== undefined && origins.has(origin)
+  const origin = request.headers.origin;
+  return origin !== undefined && origins.has(origin);
 }
 
-type Handler = (context: AssistantContext, payload: Record<string, unknown>, ts: string) => WireReply[] | Promise<WireReply[]>
+type Handler = (
+  context: AssistantContext,
+  payload: Record<string, unknown>,
+  ts: string,
+) => WireReply[] | Promise<WireReply[]>;
 const handlers = new Map<string, Handler>([
   ['shift_start', shiftStart],
   ['shift_end', shiftEnd],
@@ -35,88 +51,148 @@ const handlers = new Map<string, Handler>([
   ['notification', notification],
   ['notification_expired', notificationExpired],
   ['driver_state_changed', driverStateChanged],
-  ['driver_utterance', driverUtterance]
-])
-const audioCommands = new Set(['audio_start', 'audio_end', 'audio_cancel'])
+  ['driver_utterance', driverUtterance],
+]);
+const audioCommands = new Set(['audio_start', 'audio_end', 'audio_cancel']);
 
+/** Attaches the Drivee assistant protocol to an upgraded connection. */
 export function startAssistantSocket(ws: WebSocket, actor?: Actor) {
-  const context = new AssistantContext()
-  let audioErrorSent = false
-  const disconnected = new AbortController()
-  ws.once('close', () => disconnected.abort())
-  const utteranceIds = new Set<string>()
-  const controlResults = new Map<string, WireReply>()
+  const context = new AssistantContext();
+  let audioErrorSent = false;
+  const disconnected = new AbortController();
+  ws.once('close', () => disconnected.abort());
+  const utteranceIds = new Set<string>();
+  const controlResults = new Map<string, WireReply>();
   startSession(ws, undefined, async (raw: RawData, binary: boolean) => {
-    let eventId: string | undefined
+    let eventId: string | undefined;
     try {
       if (binary) {
-        if (!audioErrorSent) send(ws, audioUnsupported())
-        audioErrorSent = true
-        return
+        if (!audioErrorSent) {
+          send(ws, audioUnsupported());
+        }
+        audioErrorSent = true;
+        return;
       }
-      if (!Buffer.isBuffer(raw)) throw new InvalidInput('Ожидается текстовый WebSocket-кадр')
-      const data = record(JSON.parse(raw.toString('utf8')))
-      if (typeof data.event_id !== 'string' || !data.event_id.trim() || data.event_id.length > 128) {
-        throw new InvalidInput('Ожидается event_id')
+      if (!Buffer.isBuffer(raw)) {
+        throw new InvalidInput('Ожидается текстовый WebSocket-кадр');
       }
-      eventId = data.event_id
-      if (typeof data.type !== 'string') throw new InvalidInput('Ожидается тип команды')
-      const ts = timestamp(data.ts)
+      const data = record(JSON.parse(raw.toString('utf8')));
+      if (
+        typeof data.event_id !== 'string' ||
+        !data.event_id.trim() ||
+        data.event_id.length > 128
+      ) {
+        throw new InvalidInput('Ожидается event_id');
+      }
+      eventId = data.event_id;
+      if (typeof data.type !== 'string') {
+        throw new InvalidInput('Ожидается тип команды');
+      }
+      const ts = timestamp(data.ts);
       if (audioCommands.has(data.type)) {
         if (data.type === 'audio_start' || !audioErrorSent) {
-          send(ws, { ...audioUnsupported(), reply_to_event_id: eventId, ts })
+          send(ws, {...audioUnsupported(), reply_to_event_id: eventId, ts});
         }
-        audioErrorSent = data.type === 'audio_start'
-        return
+        audioErrorSent = data.type === 'audio_start';
+        return;
       }
       if (data.type === 'llm_tools_list' || data.type === 'llm_tool_call') {
-        const payload = data.type === 'llm_tool_call' ? record(data.payload) : undefined
-        const mutation = isControlMutation(payload?.name)
-        const cached = mutation ? controlResults.get(eventId) : undefined
-        const replies = cached ? [cached] : payload ? await callLlmTool(context, actor, payload, ts) : listLlmTools()
-        const first = replies[0]
-        if (mutation && !cached && first && 'status' in first.payload && first.payload.status === 'ok') {
-          if (controlResults.size >= 4096) controlResults.delete(controlResults.keys().next().value!)
-          controlResults.set(eventId, first)
+        const payload =
+          data.type === 'llm_tool_call' ? record(data.payload) : undefined;
+        const mutation = isControlMutation(payload?.name);
+        const cached = mutation ? controlResults.get(eventId) : undefined;
+        const replies = cached
+          ? [cached]
+          : payload
+            ? await callLlmTool(context, actor, payload, ts)
+            : listLlmTools();
+        const first = replies[0];
+        if (
+          mutation &&
+          !cached &&
+          first &&
+          'status' in first.payload &&
+          first.payload.status === 'ok'
+        ) {
+          if (controlResults.size >= 4096) {
+            controlResults.delete(controlResults.keys().next().value!);
+          }
+          controlResults.set(eventId, first);
         }
-        for (const reply of replies) send(ws, { ...reply, reply_to_event_id: eventId, ts })
-        return
+        for (const reply of replies) {
+          send(ws, {...reply, reply_to_event_id: eventId, ts});
+        }
+        return;
       }
       if (languageEnabled && data.type === 'driver_utterance') {
-        if (utteranceIds.has(eventId)) return
-        if (utteranceIds.size >= 4096) throw new InvalidInput('Лимит текстовых команд за подключение исчерпан')
-        const body = record(data.payload)
-        const text = commandText(body.text)
-        const legacy = context.active ? tryDriverUtterance(context, text, ts) : null
-        const replies = legacy ?? await handleLanguage(context, actor, body, ts, disconnected.signal)
-        if (disconnected.signal.aborted) return
-        utteranceIds.add(eventId)
-        for (const reply of replies) send(ws, { ...reply, reply_to_event_id: eventId, ts })
-        return
+        if (utteranceIds.has(eventId)) {
+          return;
+        }
+        if (utteranceIds.size >= 4096) {
+          throw new InvalidInput(
+            'Лимит текстовых команд за подключение исчерпан',
+          );
+        }
+        const body = record(data.payload);
+        const text = commandText(body.text);
+        const legacy = context.active
+          ? tryDriverUtterance(context, text, ts)
+          : null;
+        const replies =
+          legacy ??
+          (await handleLanguage(context, actor, body, ts, disconnected.signal));
+        if (disconnected.signal.aborted) {
+          return;
+        }
+        utteranceIds.add(eventId);
+        for (const reply of replies) {
+          send(ws, {...reply, reply_to_event_id: eventId, ts});
+        }
+        return;
       }
-      const handler = handlers.get(data.type)
-      if (!handler) throw new InvalidInput('Неизвестный тип команды')
-      if (!context.active && data.type !== 'shift_start') throw new InvalidInput('Сначала отправьте shift_start')
-      const isDriverCommand = data.type === 'driver_utterance'
-      if (isDriverCommand && context.commandIds.has(eventId)) return
+      const handler = handlers.get(data.type);
+      if (!handler) {
+        throw new InvalidInput('Неизвестный тип команды');
+      }
+      if (!context.active && data.type !== 'shift_start') {
+        throw new InvalidInput('Сначала отправьте shift_start');
+      }
+      const isDriverCommand = data.type === 'driver_utterance';
+      if (isDriverCommand && context.commandIds.has(eventId)) {
+        return;
+      }
       if (isDriverCommand && context.commandIds.size >= 4096) {
-        throw new InvalidInput('Лимит текстовых команд за смену исчерпан')
+        throw new InvalidInput('Лимит текстовых команд за смену исчерпан');
       }
-      const replies = await handler(context, record(data.payload), ts)
-      if (isDriverCommand) context.commandIds.add(eventId)
-      for (const reply of replies) send(ws, { ...reply, reply_to_event_id: eventId, ts })
+      const replies = await handler(context, record(data.payload), ts);
+      if (isDriverCommand) {
+        context.commandIds.add(eventId);
+      }
+      for (const reply of replies) {
+        send(ws, {...reply, reply_to_event_id: eventId, ts});
+      }
     } catch (error) {
-      const invalid = error instanceof InvalidInput || error instanceof InvalidPricingInput || error instanceof SyntaxError
-      if (!invalid) console.error('Drivee assistant request failed:', error)
+      const invalid =
+        error instanceof InvalidInput ||
+        error instanceof InvalidPricingInput ||
+        error instanceof SyntaxError;
+      if (!invalid) {
+        console.error('Drivee assistant request failed:', error);
+      }
       send(ws, {
         type: 'error',
         reply_to_event_id: eventId,
         payload: {
           code: invalid ? 'invalid_message' : 'internal_error',
-          message: error instanceof InvalidInput || error instanceof InvalidPricingInput ? error.message :
-            error instanceof SyntaxError ? 'Некорректный JSON' : 'Ошибка обработки команды'
-        }
-      })
+          message:
+            error instanceof InvalidInput ||
+            error instanceof InvalidPricingInput
+              ? error.message
+              : error instanceof SyntaxError
+                ? 'Некорректный JSON'
+                : 'Ошибка обработки команды',
+        },
+      });
     }
-  })
+  });
 }

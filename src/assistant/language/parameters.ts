@@ -1,93 +1,224 @@
-export const normalize = (text: string) => text.toLowerCase().replaceAll('ё', 'е')
-
-const words: Record<string, number> = {
-  один: 1, одного: 1, одиннадцать: 11, одна: 1, одну: 1, одной: 1, два: 2, двух: 2, две: 2,
-  три: 3, трех: 3, четыре: 4, четырех: 4, пять: 5, пяти: 5, шесть: 6, шести: 6,
-  семь: 7, семи: 7, восемь: 8, восьми: 8, девять: 9, десять: 10, пятнадцать: 15,
-  двадцать: 20, тридцать: 30, сорок: 40, пятьдесят: 50, шестьдесят: 60,
-  сто: 100, двести: 200, триста: 300, четыреста: 400, пятьсот: 500, шестьсот: 600,
-  семьсот: 700, восемьсот: 800, девятьсот: 900, тысяча: 1000, тысячу: 1000, полтора: 1.5
+/** Normalizes Russian text for command matching. */
+export function normalize(text: string) {
+  return text.toLowerCase().replaceAll('ё', 'е');
 }
-const quantity = `(?<![а-я0-9.,+−-])(\\d+(?:[.,]\\d+)?|${Object.keys(words).sort((a, b) => b.length - a.length).join('|')})`
-const numberOf = (text: string) => Object.hasOwn(words, text) ? words[text]! : Number(text.replace(',', '.'))
-const zones = '(?:зон[а-я]*|район[а-я]*)'
-const unitDistance = '(км|километр[а-я]*|метр[а-я]*|м)(?![а-я])'
-const unitDuration = '(час[а-я]*|минут[а-я]*|мин)(?![а-я])'
-const unitMoney = '(?:руб[а-я]*|₽|р)(?![а-я])'
+
+const WORDS: Record<string, number> = {
+  один: 1,
+  одного: 1,
+  одиннадцать: 11,
+  одна: 1,
+  одну: 1,
+  одной: 1,
+  два: 2,
+  двух: 2,
+  две: 2,
+  три: 3,
+  трех: 3,
+  четыре: 4,
+  четырех: 4,
+  пять: 5,
+  пяти: 5,
+  шесть: 6,
+  шести: 6,
+  семь: 7,
+  семи: 7,
+  восемь: 8,
+  восьми: 8,
+  девять: 9,
+  десять: 10,
+  пятнадцать: 15,
+  двадцать: 20,
+  тридцать: 30,
+  сорок: 40,
+  пятьдесят: 50,
+  шестьдесят: 60,
+  сто: 100,
+  двести: 200,
+  триста: 300,
+  четыреста: 400,
+  пятьсот: 500,
+  шестьсот: 600,
+  семьсот: 700,
+  восемьсот: 800,
+  девятьсот: 900,
+  тысяча: 1000,
+  тысячу: 1000,
+  полтора: 1.5,
+};
+const QUANTITY = `(?<![а-я0-9.,+−-])(\\d+(?:[.,]\\d+)?|${Object.keys(WORDS)
+  .sort((a, b) => b.length - a.length)
+  .join('|')})`;
+function numberOf(text: string) {
+  return Object.hasOwn(WORDS, text)
+    ? WORDS[text]!
+    : Number(text.replace(',', '.'));
+}
+const ZONES = '(?:зон[а-я]*|район[а-я]*)';
+const UNIT_DISTANCE = '(км|километр[а-я]*|метр[а-я]*|м)(?![а-я])';
+const UNIT_DURATION = '(час[а-я]*|минут[а-я]*|мин)(?![а-я])';
+const UNIT_MONEY = '(?:руб[а-я]*|₽|р)(?![а-я])';
 
 function positions(text: string, expression: string) {
-  return [...text.matchAll(new RegExp(expression, 'g'))]
+  return [...text.matchAll(new RegExp(expression, 'g'))];
 }
 
 function dateFor(text: string, ts: string) {
-  const dates = [...new Set(text.match(/\d{4}-\d{2}-\d{2}/g) ?? [])]
-  if (dates.length > 1) return dates
-  if (dates.length) return dates
-  const relatives = positions(text, '(?<![а-я])(сегодня|завтра|вчера)(?![а-я])')
-  const day = Date.parse(ts.slice(0, 10) + 'T00:00:00Z')
-  return relatives.map(match => new Date(day + (match[1] === 'завтра' ? 1 : match[1] === 'вчера' ? -1 : 0) * 86400000)
-    .toISOString().slice(0, 10))
+  const dates = [...new Set(text.match(/\d{4}-\d{2}-\d{2}/g) ?? [])];
+  if (dates.length > 1) {
+    return dates;
+  }
+  if (dates.length) {
+    return dates;
+  }
+  const relatives = positions(
+    text,
+    '(?<![а-я])(сегодня|завтра|вчера)(?![а-я])',
+  );
+  const day = Date.parse(ts.slice(0, 10) + 'T00:00:00Z');
+  return relatives.map((match) =>
+    new Date(
+      day +
+        (match[1] === 'завтра' ? 1 : match[1] === 'вчера' ? -1 : 0) * 86400000,
+    )
+      .toISOString()
+      .slice(0, 10),
+  );
 }
 
-export function extractParameters(phrase: string, ts: string, timeZone: unknown) {
-  const text = normalize(phrase).replace(/(\d)[ \u00a0](?=\d{3}(?:\D|$))/g, '$1')
-  const values: Record<string, number | string> = Object.create(null)
-  const ambiguous = new Set<string>()
+/** Extracts tool arguments from text and flags ambiguous values. */
+export function extractParameters(
+  phrase: string,
+  ts: string,
+  timeZone: unknown,
+) {
+  const text = normalize(phrase).replace(
+    /(\d)[ \u00a0](?=\d{3}(?:\D|$))/g,
+    '$1',
+  );
+  const values: Record<string, number | string> = Object.create(null);
+  const ambiguous = new Set<string>();
   const add = (fields: string[], items: (number | string)[]) => {
-    const unique = [...new Set(items)]
+    const unique = [...new Set(items)];
     for (const name of fields) {
-      if (unique.length === 1) values[name] = unique[0]!
-      if (unique.length > 1) ambiguous.add(name)
+      if (unique.length === 1) {
+        values[name] = unique[0]!;
+      }
+      if (unique.length > 1) {
+        ambiguous.add(name);
+      }
     }
-  }
+  };
 
-  const zoneIds = positions(text, `${zones}\\s*(?:номер\\s*|№\\s*)?${quantity}(?![а-я0-9])`).map(m => numberOf(m[1]!))
-  add(['zone_id'], zoneIds)
-  add(['order_id'], positions(text, `заказ[а-я]*\\s*(?:номер\\s*|№\\s*)?${quantity}(?![а-я0-9])`).map(m => numberOf(m[1]!)))
-  const pair = positions(text, `${zones}\\s*${quantity}\\s*(?:,\\s*)?(?:или|и|с|на|в)\\s*(?:${zones}\\s*)?${quantity}(?![а-я0-9])`)
+  const zoneIds = positions(
+    text,
+    `${ZONES}\\s*(?:номер\\s*|№\\s*)?${QUANTITY}(?![а-я0-9])`,
+  ).map((m) => numberOf(m[1]!));
+  add(['zone_id'], zoneIds);
+  add(
+    ['order_id'],
+    positions(
+      text,
+      `заказ[а-я]*\\s*(?:номер\\s*|№\\s*)?${QUANTITY}(?![а-я0-9])`,
+    ).map((m) => numberOf(m[1]!)),
+  );
+  const pair = positions(
+    text,
+    `${ZONES}\\s*${QUANTITY}\\s*(?:,\\s*)?(?:или|и|с|на|в)\\s*(?:${ZONES}\\s*)?${QUANTITY}(?![а-я0-9])`,
+  );
   if (pair.length === 1) {
-    const [first, second] = pair[0]!.slice(1, 3).map(numberOf) as [number, number]
-    add(['zone_id'], [first, second])
-    add(['zone_a_id'], [first])
-    add(['zone_b_id'], [second])
-    add(['from_zone_id'], [first])
-    add(['to_zone_id'], [second])
+    const [first, second] = pair[0]!.slice(1, 3).map(numberOf) as [
+      number,
+      number,
+    ];
+    add(['zone_id'], [first, second]);
+    add(['zone_a_id'], [first]);
+    add(['zone_b_id'], [second]);
+    add(['from_zone_id'], [first]);
+    add(['to_zone_id'], [second]);
   } else if (zoneIds.length === 2 && /сравн|между|лучше/.test(text)) {
-    add(['zone_a_id', 'from_zone_id'], [zoneIds[0]!])
-    add(['zone_b_id', 'to_zone_id'], [zoneIds[1]!])
+    add(['zone_a_id', 'from_zone_id'], [zoneIds[0]!]);
+    add(['zone_b_id', 'to_zone_id'], [zoneIds[1]!]);
   }
-  const routeFrom = positions(text, `(?:из|от)\\s+${zones}\\s*${quantity}(?![а-я0-9])`).map(m => numberOf(m[1]!))
-  const routeTo = positions(text, `(?:в|до)\\s+${zones}\\s*${quantity}(?![а-я0-9])`).map(m => numberOf(m[1]!))
-  if (routeFrom.length || !Object.hasOwn(values, 'from_zone_id')) add(['from_zone_id'], routeFrom.length ? routeFrom : zoneIds)
-  if (routeTo.length) add(['to_zone_id'], routeTo)
+  const routeFrom = positions(
+    text,
+    `(?:из|от)\\s+${ZONES}\\s*${QUANTITY}(?![а-я0-9])`,
+  ).map((m) => numberOf(m[1]!));
+  const routeTo = positions(
+    text,
+    `(?:в|до)\\s+${ZONES}\\s*${QUANTITY}(?![а-я0-9])`,
+  ).map((m) => numberOf(m[1]!));
+  if (routeFrom.length || !Object.hasOwn(values, 'from_zone_id')) {
+    add(['from_zone_id'], routeFrom.length ? routeFrom : zoneIds);
+  }
+  if (routeTo.length) {
+    add(['to_zone_id'], routeTo);
+  }
 
-  const durations = positions(text, `(?:через|спустя|до прибытия)\\s+(?:${quantity}\\s*${unitDuration}|(полчаса|полтора часа|час|сутки))(?![а-я0-9])`)
-    .map(match => match[3] ? ({ полчаса: 30, 'полтора часа': 90, час: 60, сутки: 1440 })[match[3]]! :
-      numberOf(match[1]!) * (match[2]!.startsWith('час') ? 60 : 1))
-  add(['minutes_ahead', 'arrival_in_minutes'], durations)
-  const shift = positions(text, `(?:смен[а-я]*\\s+)?(?:на|по|длительностью)\\s+${quantity}\\s*час[а-я]*(?![а-я])`)
-  add(['shift_hours'], [...shift.map(m => numberOf(m[1]!)), ...(/четырехчасов/.test(text) ? [4] : [])])
-  const periods = positions(text, /с\s*(\d{1,2})(?::00)?\s*до\s*(\d{1,2})(?::00)?(?![:\d])/.source)
+  const durations = positions(
+    text,
+    `(?:через|спустя|до прибытия)\\s+(?:${QUANTITY}\\s*${UNIT_DURATION}|(полчаса|полтора часа|час|сутки))(?![а-я0-9])`,
+  ).map((match) =>
+    match[3]
+      ? {полчаса: 30, 'полтора часа': 90, час: 60, сутки: 1440}[match[3]]!
+      : numberOf(match[1]!) * (match[2]!.startsWith('час') ? 60 : 1),
+  );
+  add(['minutes_ahead', 'arrival_in_minutes'], durations);
+  const shift = positions(
+    text,
+    `(?:смен[а-я]*\\s+)?(?:на|по|длительностью)\\s+${QUANTITY}\\s*час[а-я]*(?![а-я])`,
+  );
+  add(
+    ['shift_hours'],
+    [
+      ...shift.map((m) => numberOf(m[1]!)),
+      ...(/четырехчасов/.test(text) ? [4] : []),
+    ],
+  );
+  const periods = positions(
+    text,
+    /с\s*(\d{1,2})(?::00)?\s*до\s*(\d{1,2})(?::00)?(?![:\d])/.source,
+  );
   if (periods.length === 2) {
-    add(['first_start_hour'], [Number(periods[0]![1])])
-    add(['first_end_hour'], [Number(periods[0]![2])])
-    add(['second_start_hour'], [Number(periods[1]![1])])
-    add(['second_end_hour'], [Number(periods[1]![2])])
+    add(['first_start_hour'], [Number(periods[0]![1])]);
+    add(['first_end_hour'], [Number(periods[0]![2])]);
+    add(['second_start_hour'], [Number(periods[1]![1])]);
+    add(['second_end_hour'], [Number(periods[1]![2])]);
   }
-  const distances = positions(text, `${quantity}\\s*${unitDistance}(?!\\s*[/в]\\s*ч)`)
-    .map(m => numberOf(m[1]!) * (/^(?:км|километр)/.test(m[2]!) ? 1000 : 1))
-  add(['distance_m'], distances)
-  const radius = positions(text, `(?:в радиусе|радиус[а-я]*|не дальше)\\s+${quantity}\\s*${unitDistance}`)
-    .map(m => numberOf(m[1]!) * (/^(?:км|километр)/.test(m[2]!) ? 1 : 0.001))
-  const near = positions(text, `в\\s+${quantity}\\s*${unitDistance}\\s+от`)
-    .map(m => numberOf(m[1]!) * (/^(?:км|километр)/.test(m[2]!) ? 1 : 0.001))
-  add(['radius_km'], [...radius, ...near])
-  add(['speed_kmh'], positions(text, `${quantity}\\s*(?:км/ч|километр[а-я]* в час)`).map(m => numberOf(m[1]!)))
-  const money = positions(text, `${quantity}\\s*${unitMoney}`).map(m => numberOf(m[1]!))
-  add(['price_rub', 'goal_rub', 'income_rub'], money)
-  add(['date', 'start_date'], dateFor(text, ts))
-  const explicitZone = phrase.match(/[A-Za-z]+\/[A-Za-z0-9_+/-]+/)?.[0] ?? (/\bUTC\b/i.test(phrase) ? 'UTC' : undefined)
-  const validZone = typeof timeZone === 'string' && /^[A-Za-z][A-Za-z0-9_+/-]{0,63}$/.test(timeZone)
-  add(['time_zone'], explicitZone ? [explicitZone] : validZone ? [timeZone] : [])
-  return { values, ambiguous }
+  const distances = positions(
+    text,
+    `${QUANTITY}\\s*${UNIT_DISTANCE}(?!\\s*[/в]\\s*ч)`,
+  ).map((m) => numberOf(m[1]!) * (/^(?:км|километр)/.test(m[2]!) ? 1000 : 1));
+  add(['distance_m'], distances);
+  const radius = positions(
+    text,
+    `(?:в радиусе|радиус[а-я]*|не дальше)\\s+${QUANTITY}\\s*${UNIT_DISTANCE}`,
+  ).map((m) => numberOf(m[1]!) * (/^(?:км|километр)/.test(m[2]!) ? 1 : 0.001));
+  const near = positions(
+    text,
+    `в\\s+${QUANTITY}\\s*${UNIT_DISTANCE}\\s+от`,
+  ).map((m) => numberOf(m[1]!) * (/^(?:км|километр)/.test(m[2]!) ? 1 : 0.001));
+  add(['radius_km'], [...radius, ...near]);
+  add(
+    ['speed_kmh'],
+    positions(text, `${QUANTITY}\\s*(?:км/ч|километр[а-я]* в час)`).map((m) =>
+      numberOf(m[1]!),
+    ),
+  );
+  const money = positions(text, `${QUANTITY}\\s*${UNIT_MONEY}`).map((m) =>
+    numberOf(m[1]!),
+  );
+  add(['price_rub', 'goal_rub', 'income_rub'], money);
+  add(['date', 'start_date'], dateFor(text, ts));
+  const explicitZone =
+    phrase.match(/[A-Za-z]+\/[A-Za-z0-9_+/-]+/)?.[0] ??
+    (/\bUTC\b/i.test(phrase) ? 'UTC' : undefined);
+  const validZone =
+    typeof timeZone === 'string' &&
+    /^[A-Za-z][A-Za-z0-9_+/-]{0,63}$/.test(timeZone);
+  add(
+    ['time_zone'],
+    explicitZone ? [explicitZone] : validZone ? [timeZone] : [],
+  );
+  return {values, ambiguous};
 }

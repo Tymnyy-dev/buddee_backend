@@ -1,25 +1,36 @@
-import type { ServerResponse } from 'node:http'
-import { isRecord } from '../server/auth.js'
-import { pool } from '../server/database.js'
+import type {ServerResponse} from 'node:http';
+import {isRecord} from '../server/auth.js';
+import {pool} from '../server/database.js';
 
 /** Возвращает исторический срез за час симуляции и до четырёх 15-минутных интервалов для выбранной зоны. */
-export async function servePricing(params: URLSearchParams, response: ServerResponse) {
-  const at = params.get('at') ?? ''
-  const from = params.get('from')
-  const to = params.get('to')
-  const zone = params.get('zone')
-  const time = new Date(at)
-  if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(at) ||
-      !Number.isFinite(time.getTime()) || time.toISOString() !== at ||
-      [from, to, zone].some(value => value !== null && (value.length > 32 || value.includes('\0')))) {
-    response.writeHead(400).end()
-    return
+export async function servePricing(
+  params: URLSearchParams,
+  response: ServerResponse,
+) {
+  const at = params.get('at') ?? '';
+  const from = params.get('from');
+  const to = params.get('to');
+  const zone = params.get('zone');
+  const time = new Date(at);
+  if (
+    !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(at) ||
+    !Number.isFinite(time.getTime()) ||
+    time.toISOString() !== at ||
+    [from, to, zone].some(
+      (value) => value !== null && (value.length > 32 || value.includes('\0')),
+    )
+  ) {
+    response.writeHead(400).end();
+    return;
   }
   // Дата симулятора хранится в UTC, чтобы сохранить исходные часы независимо от часового пояса.
-  const dayType = Number([0, 6].includes(time.getUTCDay()))
-  const hour = time.getUTCHours()
+  const dayType = Number([0, 6].includes(time.getUTCDay()));
+  const hour = time.getUTCHours();
   try {
-    const { rows: [stats] } = await pool.query(`
+    const {
+      rows: [stats],
+    } = await pool.query(
+      `
       WITH routes AS (
         SELECT id::text, from_zone, to_zone, NULL::integer AS recommended_price, NULL::integer AS premium_price,
                avg_passenger_price, median_final_price, orders_count
@@ -42,11 +53,16 @@ export async function servePricing(params: URLSearchParams, response: ServerResp
         ) b) AS bids,
         (SELECT json_agg(DISTINCT zone ORDER BY zone) FROM zones) AS zones,
         (SELECT json_agg(z ORDER BY time_slot) FROM zones z WHERE zone = $5) AS "zoneSlots"
-    `, [dayType, hour, from, to, zone])
-    response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
-      .end(JSON.stringify(stats))
+    `,
+      [dayType, hour, from, to, zone],
+    );
+    response
+      .writeHead(200, {'Content-Type': 'application/json; charset=utf-8'})
+      .end(JSON.stringify(stats));
   } catch (error) {
-    if (!isRecord(error) || error.code !== '42P01') throw error
-    response.writeHead(503).end()
+    if (!isRecord(error) || error.code !== '42P01') {
+      throw error;
+    }
+    response.writeHead(503).end();
   }
 }

@@ -1,4 +1,5 @@
-import { pool } from '../server/database.js'
-import { createPricingService } from './service.js'
+import {pool} from '../server/database.js';
+import {createPricingService} from './service.js';
 
-export const getRecommendation = createPricingService(pool)
+/** Shared pricing service backed by the application database. */
+export const getRecommendation = createPricingService(pool);

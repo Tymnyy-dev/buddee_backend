@@ -1,24 +1,37 @@
-import { pool } from '../server/database.js'
-import { InvalidInput } from './input.js'
+import {pool} from '../server/database.js';
+import {InvalidInput} from './input.js';
 
 function canonicalTimeZone(timeZone: string) {
   if (!/^[A-Za-z][A-Za-z0-9_+/-]{0,63}$/.test(timeZone)) {
-    throw new InvalidInput('Ожидается часовой пояс IANA')
+    throw new InvalidInput('Ожидается часовой пояс IANA');
   }
   try {
-    return new Intl.DateTimeFormat('en', { timeZone }).resolvedOptions().timeZone
+    return new Intl.DateTimeFormat('en', {timeZone}).resolvedOptions().timeZone;
   } catch (error) {
-    if (!(error instanceof RangeError)) throw error
-    throw new InvalidInput('Ожидается часовой пояс IANA')
+    if (!(error instanceof RangeError)) {
+      throw error;
+    }
+    throw new InvalidInput('Ожидается часовой пояс IANA');
   }
 }
 
-export async function readDriverStatistics(driverId: string, timeZone: string, now = new Date()) {
-  const canonicalZone = canonicalTimeZone(timeZone)
+/** Reads earnings and completed orders for the driver's local day. */
+export async function readDriverStatistics(
+  driverId: string,
+  timeZone: string,
+  now = new Date(),
+) {
+  const canonicalZone = canonicalTimeZone(timeZone);
   // A local date comparison includes both occurrences of repeated local times.
-  const { rows: [result] } = await pool.query<{
-    local_date: string; completed_orders: string; gross_earnings_rub: string; potentially_incomplete: boolean
-  }>(`
+  const {
+    rows: [result],
+  } = await pool.query<{
+    local_date: string;
+    completed_orders: string;
+    gross_earnings_rub: string;
+    potentially_incomplete: boolean;
+  }>(
+    `
     WITH local_day AS (
       SELECT ($3::timestamptz AT TIME ZONE $2)::date AS today
     )
@@ -29,18 +42,20 @@ export async function readDriverStatistics(driverId: string, timeZone: string, n
     FROM local_day
     LEFT JOIN orders o ON o.driver_id = $1 AND o.status = 'completed'
     GROUP BY today
-  `, [driverId, canonicalZone, now])
+  `,
+    [driverId, canonicalZone, now],
+  );
   return {
     ...result!,
     completed_orders: Number(result!.completed_orders),
     gross_earnings_rub: Number(result!.gross_earnings_rub),
-    time_zone: timeZone
-  }
+    time_zone: timeZone,
+  };
 }
 
 // The active row supplies the start time of an open shift. Ended shifts are
 // reconstructed from consecutive start/end events for this driver.
-const shiftCtes = `
+const SHIFT_CTES = `
   shift_events AS (
     SELECT kind, occurred_at,
       lead(kind) OVER event_order AS next_kind,
@@ -57,22 +72,34 @@ const shiftCtes = `
   ), driver_orders AS (
     SELECT completed_at, final_price FROM orders WHERE driver_id = $1 AND status = 'completed'
   )
-`
+`;
 
+/** Rounds a currency amount to two decimal places. */
 export function roundMoney(value: number) {
-  return Math.round(value * 100) / 100
+  return Math.round(value * 100) / 100;
 }
 
 function perHour(amount: number, seconds: number) {
-  return seconds > 0 ? roundMoney(amount * 3600 / seconds) : null
+  return seconds > 0 ? roundMoney((amount * 3600) / seconds) : null;
 }
 
-export async function readDriverPerformance(driverId: string, timeZone: string, now = new Date()) {
-  const { rows } = await pool.query<{
-    day_offset: number; local_date: string; recorded_shift_seconds: number; gross_earnings_rub: string;
-    completed_orders: string; earnings_in_recorded_shifts_rub: string; potentially_incomplete: boolean
-  }>(`
-    WITH ${shiftCtes}, days AS (
+/** Aggregates driver performance over a period. */
+export async function readDriverPerformance(
+  driverId: string,
+  timeZone: string,
+  now = new Date(),
+) {
+  const {rows} = await pool.query<{
+    day_offset: number;
+    local_date: string;
+    recorded_shift_seconds: number;
+    gross_earnings_rub: string;
+    completed_orders: string;
+    earnings_in_recorded_shifts_rub: string;
+    potentially_incomplete: boolean;
+  }>(
+    `
+    WITH ${SHIFT_CTES}, days AS (
       SELECT day_offset, ($2::timestamptz AT TIME ZONE $3)::date - day_offset AS local_day
       FROM (VALUES (0), (1)) AS offsets(day_offset)
     ), midnights AS (
@@ -110,27 +137,48 @@ export async function readDriverPerformance(driverId: string, timeZone: string, 
       WHERE (completed_at AT TIME ZONE $3)::date = spans.local_day AND completed_at <= $2::timestamptz
     ) AS stats
     ORDER BY day_offset
-  `, [driverId, now, canonicalTimeZone(timeZone)])
-  return rows.map(row => {
-    const { day_offset, ...day } = row
+  `,
+    [driverId, now, canonicalTimeZone(timeZone)],
+  );
+  return rows.map((row) => {
+    const {day_offset, ...day} = row;
     return {
-      ...day, time_zone: timeZone, is_partial: day_offset === 0,
+      ...day,
+      time_zone: timeZone,
+      is_partial: day_offset === 0,
       gross_earnings_rub: Number(day.gross_earnings_rub),
       completed_orders: Number(day.completed_orders),
-      earnings_in_recorded_shifts_rub: Number(day.earnings_in_recorded_shifts_rub),
-      gross_income_per_hour_rub: perHour(Number(day.earnings_in_recorded_shifts_rub), day.recorded_shift_seconds)
-    }
-  })
+      earnings_in_recorded_shifts_rub: Number(
+        day.earnings_in_recorded_shifts_rub,
+      ),
+      gross_income_per_hour_rub: perHour(
+        Number(day.earnings_in_recorded_shifts_rub),
+        day.recorded_shift_seconds,
+      ),
+    };
+  });
 }
 
-export async function readShiftSummary(driverId: string, timeZone: string, now = new Date()) {
+/** Reads earnings and order counts for a driver's shift. */
+export async function readShiftSummary(
+  driverId: string,
+  timeZone: string,
+  now = new Date(),
+) {
   // The timezone is validated and returned so the client can render the ISO instants.
-  canonicalTimeZone(timeZone)
-  const { rows: [shift] } = await pool.query<{
-    starts_at: Date; ends_at: Date; active: boolean; completed_orders: string; gross_earnings_rub: string;
-    potentially_incomplete: boolean
-  }>(`
-    WITH ${shiftCtes}, selected AS (
+  canonicalTimeZone(timeZone);
+  const {
+    rows: [shift],
+  } = await pool.query<{
+    starts_at: Date;
+    ends_at: Date;
+    active: boolean;
+    completed_orders: string;
+    gross_earnings_rub: string;
+    potentially_incomplete: boolean;
+  }>(
+    `
+    WITH ${SHIFT_CTES}, selected AS (
       SELECT * FROM shift_intervals ORDER BY active DESC, ends_at DESC, starts_at DESC LIMIT 1
     )
     SELECT selected.*, stats.*, EXISTS (SELECT 1 FROM driver_orders WHERE completed_at IS NULL) AS potentially_incomplete
@@ -140,16 +188,25 @@ export async function readShiftSummary(driverId: string, timeZone: string, now =
       FROM driver_orders
       WHERE completed_at >= selected.starts_at AND completed_at < selected.ends_at
     ) AS stats
-  `, [driverId, now])
-  if (!shift) return null
-  const completed = Number(shift.completed_orders)
-  const gross = Number(shift.gross_earnings_rub)
-  const seconds = (shift.ends_at.getTime() - shift.starts_at.getTime()) / 1000
-  const { ends_at, ...data } = shift
-  return {
-    ...data, time_zone: timeZone, ends_at: shift.active ? null : ends_at, as_of: now,
-    duration_seconds: seconds, completed_orders: completed, gross_earnings_rub: gross,
-    average_order_price_rub: completed ? roundMoney(gross / completed) : null,
-    gross_income_per_hour_rub: perHour(gross, seconds)
+  `,
+    [driverId, now],
+  );
+  if (!shift) {
+    return null;
   }
+  const completed = Number(shift.completed_orders);
+  const gross = Number(shift.gross_earnings_rub);
+  const seconds = (shift.ends_at.getTime() - shift.starts_at.getTime()) / 1000;
+  const {ends_at, ...data} = shift;
+  return {
+    ...data,
+    time_zone: timeZone,
+    ends_at: shift.active ? null : ends_at,
+    as_of: now,
+    duration_seconds: seconds,
+    completed_orders: completed,
+    gross_earnings_rub: gross,
+    average_order_price_rub: completed ? roundMoney(gross / completed) : null,
+    gross_income_per_hour_rub: perHour(gross, seconds),
+  };
 }
