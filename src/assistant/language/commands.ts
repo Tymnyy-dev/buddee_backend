@@ -5,8 +5,11 @@ import { isControlMutation } from '../control.js'
 import { callLlmTool, llmToolCatalog } from '../llm-tools.js'
 import { generate, InferenceError } from './inference.js'
 import type { Generate } from './inference.js'
+import { russianExamples } from './examples.js'
+import { extractParameters, normalize } from './parameters.js'
+import { observeSemanticCandidates } from './semantic-shadow.js'
 
-const phrases: Record<string, string[]> = {
+const exactPhrases: Record<string, string[]> = {
   get_best_demand_zones: ['Где сейчас больше всего заказов?', 'Куда сейчас лучше поехать?'],
   get_demand_forecast: ['Где будет спрос через час?', 'Где через 30 минут будет больше заказов?'],
   get_area_demand: ['Много ли заказов в зоне 5?', 'Какой спрос в зоне 12?'],
@@ -29,7 +32,6 @@ const phrases: Record<string, string[]> = {
 }
 
 const stopWords = new Set('а в во для до за и из или к как ли на о от по про с у я мне мой моя мою это этот пожалуйста'.split(' '))
-const normalize = (text: string) => text.toLowerCase().replaceAll('ё', 'е')
 function tokens(text: string) {
   return normalize(text).match(/[а-яa-z]+/g)?.filter(word => !stopWords.has(word)).map(word =>
     word.length >= 5 ? word.slice(0, 4) : word) ?? []
@@ -37,12 +39,13 @@ function tokens(text: string) {
 
 type Entry = (typeof llmToolCatalog)[number]
 const index = llmToolCatalog.map(tool => {
-  const samples = [tool.description, ...(phrases[tool.name] ?? [])]
-  return { tool, aliases: phrases[tool.name] ?? [], samples: samples.map(text => new Set(tokens(text))) }
+  const examples = russianExamples[tool.name] ?? []
+  const samples = [tool.description, ...examples].map(text => ({ text, words: new Set(tokens(text)) }))
+  return { tool, aliases: exactPhrases[tool.name] ?? [], samples }
 })
 const occurrences = new Map<string, number>()
 for (const { samples } of index) {
-  for (const word of new Set(samples.flatMap(sample => [...sample]))) {
+  for (const word of new Set(samples.flatMap(sample => [...sample.words]))) {
     occurrences.set(word, (occurrences.get(word) ?? 0) + 1)
   }
 }
@@ -54,12 +57,21 @@ export function selectCandidates(text: string) {
   const exact = index.filter(item => item.aliases.some(alias => literal(alias) === literal(text)))
   if (exact.length === 1) return exact
   const query = new Set(tokens(text))
-  return index.map(item => ({
-    ...item, score: Math.max(...item.samples.map(sample => {
-      const match = [...query].filter(word => sample.has(word)).reduce((sum, word) => sum + weight(word), 0)
-      return match / Math.sqrt(sample.size || 1)
-    }))
-  })).filter(item => item.score > 0).sort((a, b) => b.score - a.score).slice(0, 5)
+  const candidates = index.map(item => {
+    const ranked = item.samples.map(({ text: sample, words }, sampleIndex) => {
+      const matched = [...query].filter(word => words.has(word))
+      const score = matched.reduce((sum, word) => sum + weight(word), 0) / Math.sqrt(words.size || 1)
+      return { example: sampleIndex === 0 ? null : sample, score, matches: matched.length }
+    }).sort((a, b) => b.score - a.score)
+    return { ...item, score: ranked[0]?.score ?? 0, matches: ranked[0]?.matches ?? 0, example: ranked.find(sample => sample.example && sample.score > 0)?.example }
+  }).filter(item => item.score > 0).sort((a, b) => b.score - a.score).slice(0, 5)
+
+  const [first, second, third] = candidates
+  const alternatives = /(?:^|\s)(?:или|либо|если)(?=$|[^а-я])/u.test(normalize(text))
+  if (alternatives || !first || first.matches < 2 || first.matches * 2 < query.size) return candidates
+  if (second && first.score >= second.score * 1.65) return candidates.slice(0, 1)
+  if (second && third && second.matches >= 2 && second.score >= third.score * 1.4) return candidates.slice(0, 2)
+  return candidates
 }
 
 const writeIntent: Record<string, RegExp> = {
@@ -70,38 +82,20 @@ const writeIntent: Record<string, RegExp> = {
   set_target_hourly_income: /(?:хочу зарабатывать|установи|поставь|зад[а-я]*)[^.?!]*(?:в час|цел[а-я]* доход)/,
   exclude_area: /(?:исключи|убери|не предлагай)[^.?!]*(?:зон[а-я]*|район[а-я]*)/
 }
-const smallNumbers: Record<string, number> = {
-  один: 1, одного: 1, два: 2, двух: 2, три: 3, трех: 3, четыре: 4, четырех: 4,
-  пять: 5, пяти: 5, шесть: 6, семи: 7, семь: 7, восемь: 8, девять: 9, десять: 10
-}
-
 function canWrite(name: string, phrase: string, args: Record<string, unknown>) {
   const text = normalize(phrase)
-  if (!writeIntent[name]?.test(text) || /(?:,|[.!]|\sи\s)\s*(?:начни|начинаю|заверши|законч[иа]|закрой|установи|выстави|исключи|показывай|не предлагай)|\?|\bif\b|(?:^|\s)(?:если|можно ли|надо ли|не (?:нач|закр|заверш|устанав|исключ))[а-я\s]/.test(text)) return false
+  if (!writeIntent[name]?.test(text) || /(?:,|[.!]|\sи\s)\s*(?:начни|начинаю|заверши|законч[иа]|закрой|установи|выстави|исключи|показывай|не предлагай)|\?|\bif\b|(?:^|\s)(?:если|или|можно ли|надо ли|не (?:нач|закр|заверш|устанав|исключ))[а-я\s]/.test(text)) return false
   if (name === 'start_shift' || name === 'end_shift') return true
-  const value = Object.values(args)[0]
-  if (typeof value !== 'number') return false
-  const spaced = text.replace(/(\d)[ \u00a0](?=\d{3}(?:\D|$))/g, '$1')
-  const numbers = [...(spaced.match(/\d+(?:[.,]\d+)?/g) ?? []).map(item => Number(item.replace(',', '.'))),
-    ...(text.match(/[а-я]+/g) ?? []).flatMap(word => Object.hasOwn(smallNumbers, word) ? [smallNumbers[word]!] : [])]
-  return numbers.includes(value) || (name === 'set_max_pickup_distance' &&
-    /км|километр/.test(text) && numbers.some(number => number * 1000 === value))
+  return typeof Object.values(args)[0] === 'number'
 }
 
-function parseChoice(text: string): Record<string, unknown> | null {
-  const body = text.trim().replace(/^<think>\s*<\/think>\s*/, '').replace(/}\.$/, '}')
-    .replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/, '$1')
-  // Some Qwen outputs repeat the final closing brace. Never accept a
-  // second object, an array of calls, or arbitrary trailing content.
-  for (const candidate of [body, body.endsWith('}}}') ? body.slice(0, -1) : body]) {
-    try {
-      const parsed: unknown = JSON.parse(candidate)
-      return isObject(parsed) ? parsed : null
-    } catch {
-      continue
-    }
+function parseChoice(text: string) {
+  try {
+    const parsed: unknown = JSON.parse(text)
+    return isObject(parsed) && Object.keys(parsed).length === 1 && typeof parsed.name === 'string' ? parsed.name : null
+  } catch {
+    return null
   }
-  return null
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -116,57 +110,18 @@ const fieldNames: Record<string, string> = {
   price_rub: 'цену в рублях', distance_m: 'дистанцию', income_rub: 'целевой доход в час'
 }
 
-function promptFor(text: string, candidates: { tool: Entry; aliases: string[] }[], ts: string, timeZone: string | null) {
-  const day = ts.slice(0, 10)
-  const next = new Date(Date.parse(day + 'T00:00:00Z') + 86_400_000).toISOString().slice(0, 10)
-  const catalog = candidates.map(({ tool }) => [
-    tool.name, tool.description, Object.keys(tool.parameters.properties).join(', ') || 'нет аргументов',
-    tool.parameters.required.join(', ') || 'нет обязательных'
+function promptFor(text: string, candidates: { tool: Entry; example?: string | null }[]) {
+  const catalog = candidates.map(({ tool, example }) => [
+    tool.name, tool.description, ...(example ? ['пример: ' + example] : [])
   ].join(' | ')).join('\n')
   return [
-    'Выбери одну функцию из списка. Формат ответа: {"name":"название функции из списка","arguments":{}}.',
-    'В arguments используй только аргументы выбранной функции. Бери значения из фразы. Не придумывай ID, дату или цену. Если поля неизвестны, оставь их отсутствующими. Километры переводи в метры для distance_m.',
-    'Если подходящей функции нет или запрос неоднозначен, верни {"clarify":true}.',
-    `Дата симулятора ${day}, завтра ${next}. Часовой пояс клиента: ${timeZone ?? 'не указан'}.`,
-    'Функции (имя | описание | аргументы | обязательные аргументы):', catalog,
-    'Фраза водителя: ' + JSON.stringify(text),
-    'Ответ только одним JSON-объектом:'
+    'Определи цель фразы водителя. Выбери одну функцию. Ответ только в JSON: {"name":"имя функции"}.',
+    candidates.length === 1 ?
+      'В списке одна функция. Если вопрос или команда подходит под её описание, выбери её. Отсутствующие параметры проверит сервер. Только если смысл другой, выбери {"name":"clarify"}.' :
+      'Если цели нет в списке или фраза допускает несколько действий, выбери {"name":"clarify"}.',
+    'Функции:', catalog,
+    'Фраза водителя: ' + JSON.stringify(text)
   ].join('\n')
-}
-
-function presentNumber(text: string, value: unknown) {
-  if (typeof value !== 'number') return false
-  const literalNumbers = normalize(text).replace(/(\d)[ \u00a0](?=\d{3}(?:\D|$))/g, '$1').match(/\d+/g) ?? []
-  return literalNumbers.some(number => Number(number) === value)
-}
-
-// Exact catalog examples are unambiguous. Fill only values that can be read
-// directly from such a phrase.
-function exactArguments(name: string, text: string, ts: string): Record<string, unknown> {
-  const normalized = normalize(text)
-  const value = normalized.match(/\d+(?:[.,]\d+)?/)?.[0]
-  const digits = value === undefined ? undefined : Number(value.replace(',', '.'))
-  const spelled = (normalized.match(/[а-я]+/g) ?? [])
-    .find(word => Object.hasOwn(smallNumbers, word))
-  const number = digits ?? (spelled === undefined ? undefined : smallNumbers[spelled])
-  if (name === 'get_best_shift_time' && /завтра/.test(normalized)) {
-    return { date: new Date(Date.parse(ts.slice(0, 10) + 'T00:00:00Z') + 86_400_000).toISOString().slice(0, 10) }
-  }
-  if (name === 'get_demand_forecast') return { minutes_ahead: number ?? 60 }
-  if (name === 'compare_areas') {
-    const [first, second] = (normalized.match(/\d+/g) ?? []).map(Number)
-    return first === undefined || second === undefined ? {} : { zone_a_id: first, zone_b_id: second }
-  }
-  if (number === undefined) return {}
-  switch (name) {
-    case 'get_area_demand':
-    case 'exclude_area': return { zone_id: number }
-    case 'get_recommended_price': return { order_id: number }
-    case 'set_minimum_order_price': return { price_rub: number }
-    case 'set_target_hourly_income': return { income_rub: number }
-    case 'set_max_pickup_distance': return { distance_m: /км|километр/.test(normalized) ? number * 1000 : number }
-    default: return {}
-  }
 }
 
 const statuses: Record<string, string> = {
@@ -222,47 +177,31 @@ export function createLanguageHandler(run: Generate = generate) {
   return async (context: AssistantContext, actor: Actor | undefined, body: Record<string, unknown>,
     ts: string, signal: AbortSignal): Promise<WireReply[]> => {
     const text = commandText(body.text)
-    const timeZone = typeof body.time_zone === 'string' && /^[A-Za-z][A-Za-z0-9_+/-]{0,63}$/.test(body.time_zone) ?
-      body.time_zone : text.match(/[A-Za-z]+\/[A-Za-z0-9_+/-]+/)?.[0] ?? text.match(/\bUTC\b/i)?.[0] ?? null
+    const extracted = extractParameters(text, ts, body.time_zone)
     const candidates = selectCandidates(text)
+    observeSemanticCandidates(text, candidates.map(item => item.tool.name), signal)
     if (!candidates.length) return [context.message(clarification)]
     const exact = candidates.length === 1 && candidates[0]!.aliases.some(alias => literal(alias) === literal(text)) ?
       candidates[0]!.tool : undefined
     let entry = exact
-    let supplied: Record<string, unknown> = {}
     if (!entry) {
       let output: string
       try {
-        output = await run(promptFor(text, candidates, ts, timeZone), signal)
+        output = await run(promptFor(text, candidates), signal, candidates.map(item => item.tool.name))
       } catch (error) {
         if (signal.aborted) return []
         return [context.message(error instanceof InferenceError ? error.message : 'Модель сейчас недоступна.')]
       }
       if (signal.aborted) return []
       const choice = parseChoice(output)
-      if (!choice || Object.keys(choice).some(key => key !== 'name' && key !== 'arguments') ||
-          !isObject(choice.arguments)) return [context.message(clarification)]
-      entry = candidates.find(item => item.tool.name === choice.name)?.tool
+      entry = candidates.find(item => item.tool.name === choice)?.tool
       if (!entry) return [context.message(clarification)]
-      supplied = choice.arguments
     }
-    const grounded = exact ? exactArguments(entry.name, text, ts) : {}
-    const args: Record<string, unknown> = {}
-    for (const [name, schema] of Object.entries(entry.parameters.properties)) {
-      if (Object.hasOwn(grounded, name)) {
-        args[name] = grounded[name]
-        continue
-      }
-      if (!Object.hasOwn(supplied, name)) continue
-      const raw = supplied[name]
-      const value = schema.type === 'integer' && typeof raw === 'string' && /^-?\d+$/.test(raw) ? Number(raw) : raw
-      if (/(?:^|_)(?:zone|zone_a|zone_b|order)_id$/.test(name) && !presentNumber(text, value)) continue
-      args[name] = value
-    }
-    if (Object.hasOwn(entry.parameters.properties, 'time_zone')) {
-      if (timeZone) args.time_zone = timeZone
-      else delete args.time_zone
-    }
+    const fields = Object.keys(entry.parameters.properties)
+    const ambiguous = fields.filter(name => extracted.ambiguous.has(name))
+    if (ambiguous.length) return [context.message('Уточните ' + ambiguous.map(name => fieldNames[name] ?? name).join(', ') + '.')]
+    const args = Object.fromEntries(fields.filter(name => Object.hasOwn(extracted.values, name))
+      .map(name => [name, extracted.values[name]]))
     const missing = entry.parameters.required.filter(name => args[name] == null)
     if (missing.length) return [context.message('Укажите ' + missing.map(name => fieldNames[name] ?? name).join(', ') + '.')]
     if (isControlMutation(entry.name) && !canWrite(entry.name, text, args)) {

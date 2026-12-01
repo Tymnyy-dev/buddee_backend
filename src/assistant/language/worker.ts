@@ -1,5 +1,6 @@
 import { parentPort } from 'node:worker_threads'
 import { env, pipeline } from '@huggingface/transformers'
+import { StructuredOutputProcessor } from '@huggingface/transformers-structured-output'
 
 if (!parentPort) throw new Error('Expected worker port')
 const port = parentPort
@@ -17,13 +18,21 @@ function loadGenerator() {
   })
 }
 
-port.on('message', async (prompt: string) => {
+port.on('message', async ({ prompt, allowed }: { prompt: string; allowed: string[] }) => {
   try {
     const run = await (generator ??= loadGenerator())
+    const processor = new StructuredOutputProcessor(run.tokenizer, {
+      type: 'json_schema',
+      json_schema: {
+        type: 'object', properties: { name: { type: 'string', enum: [...allowed, 'clarify'] } },
+        required: ['name'], additionalProperties: false
+      }
+    })
     const answer = await run([
       { role: 'system', content: 'Ты выбираешь функцию для приложения такси. Верни только один JSON-объект.' },
       { role: 'user', content: prompt }
-    ], { max_new_tokens: 128, do_sample: false, tokenizer_encode_kwargs: { enable_thinking: false } })
+    ], { max_new_tokens: 32, do_sample: false, logits_processor: processor,
+      tokenizer_encode_kwargs: { enable_thinking: false } })
     const chat = answer[0]?.generated_text
     const message = typeof chat === 'string' ? chat : chat?.at(-1)?.content
     port.postMessage({ text: typeof message === 'string' ? message : '' })

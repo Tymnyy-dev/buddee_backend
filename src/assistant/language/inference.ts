@@ -2,11 +2,12 @@ import { Worker } from 'node:worker_threads'
 
 export const languageEnabled = process.env.LLM_ENABLED === '1'
 export const inferenceTimeout = 180_000
-export type Generate = (prompt: string, signal: AbortSignal) => Promise<string>
+export type Generate = (prompt: string, signal: AbortSignal, allowed: string[]) => Promise<string>
 
 export class InferenceError extends Error {}
 type Job = {
   prompt: string
+  allowed: string[]
   signal: AbortSignal
   resolve: (text: string) => void
   reject: (error: Error) => void
@@ -75,17 +76,17 @@ export function createGenerator(workerFactory = () => new Worker(new URL('./work
         })
         current.unref()
       }
-      worker.postMessage(job.prompt)
+      worker.postMessage({ prompt: job.prompt, allowed: job.allowed })
     } catch {
       stop(job, new InferenceError('Не удалось запустить модель.'))
     }
   }
 
-  return (prompt, signal) => new Promise((resolve, reject) => {
+  return (prompt, signal, allowed) => new Promise((resolve, reject) => {
     if (signal.aborted) return reject(new InferenceError('Запрос отменён.'))
     if (waiting.length >= 4) return reject(new InferenceError('Модель занята. Попробуйте ещё раз.'))
     const job: Job = {
-      prompt, signal, resolve, reject,
+      prompt, allowed, signal, resolve, reject,
       abort: () => stop(job, new InferenceError('Запрос отменён.'))
     }
     job.timer = setTimeout(() => stop(job, new InferenceError('Истекло время ожидания модели.')), timeout)
