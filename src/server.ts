@@ -3,6 +3,7 @@ import {randomUUID} from 'node:crypto';
 import {WebSocketServer} from 'ws';
 import {startMetricsLog} from './assistant/language/metrics.js';
 import {warmUpLanguage} from './assistant/language/inference.js';
+import {warmUpSpeech} from './assistant/speech/transcribe.js';
 import {driveeOriginAllowed, startAssistantSocket} from './assistant/socket.js';
 import type {Actor} from './domain/request.js';
 import {authenticate} from './server/auth.js';
@@ -150,4 +151,5 @@ server.listen(port, host, () => {
   }
   startMetricsLog();
   void warmUpLanguage();
+  void warmUpSpeech();
 });

@@ -54,6 +54,8 @@ export function startSession(
 ) {
   let alive = true;
   let pending = 0;
+  // Бинарные аудиокадры мелкие и приходят часто, поэтому у них свой лимит.
+  let pendingBinary = 0;
   let commands = Promise.resolve();
   let refreshing = false;
   let dirty = false;
@@ -99,11 +101,15 @@ export function startSession(
   ws.on('error', (error) => console.error('WebSocket error:', error.message));
   ws.on('close', () => sessions.delete(session));
   ws.on('message', (payload, binary) => {
-    if (pending >= 16) {
+    if (binary ? pendingBinary >= 128 : pending >= 16) {
       ws.close(1008, 'Too many pending commands');
       return;
     }
-    pending += 1;
+    if (binary) {
+      pendingBinary += 1;
+    } else {
+      pending += 1;
+    }
     commands = commands
       .then(async () => {
         if (ws.readyState === WebSocket.OPEN) {
@@ -111,7 +117,11 @@ export function startSession(
         }
       })
       .finally(() => {
-        pending -= 1;
+        if (binary) {
+          pendingBinary -= 1;
+        } else {
+          pending -= 1;
+        }
       });
   });
   if (ready) {
