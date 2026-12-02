@@ -9,6 +9,7 @@ import {RequestError} from '../domain/request.js';
 import type {Actor} from '../domain/request.js';
 import {refreshSessions} from '../server/session.js';
 import {changeShift} from '../shifts.js';
+import {stopReplay} from '../server/replay-http.js';
 import type {AssistantContext, WireReply} from './context.js';
 import {InvalidInput} from './input.js';
 
@@ -174,6 +175,7 @@ export async function callControlTool(
     const active = name === 'start_shift';
     try {
       await changeShift(pool, actor, active);
+      if (!active) await stopReplay();
     } catch (error) {
       if (
         error instanceof RequestError &&

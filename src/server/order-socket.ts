@@ -4,6 +4,7 @@ import type {Actor, Command} from '../domain/request.js';
 import {changeOrder} from '../orders/mutations.js';
 import {listOrders} from '../orders/queries.js';
 import {changeShift, shiftStatus} from '../shifts.js';
+import {stopReplay} from './replay-http.js';
 import {isRecord} from './auth.js';
 import {pool} from './database.js';
 import {refreshSessions, send, startSession} from './session.js';
@@ -65,6 +66,7 @@ async function receive(
       } else {
         const active = data.type === 'shift.start';
         await changeShift(pool, actor, active);
+        if (!active) await stopReplay();
         send(ws, {type: 'ack', requestId, active});
         refreshSessions();
       }

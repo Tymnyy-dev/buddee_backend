@@ -187,6 +187,25 @@ async function startSharedReplay(request: IncomingMessage, response: ServerRespo
   }
 }
 
+/** Asks the simulator to stop its active replay; failures are logged, never thrown. */
+export async function stopReplay() {
+  if (!replayKey) return false;
+  try {
+    const response = await fetch(new URL('/api/stop', simulatorOrigin), {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', Authorization: `Bearer ${replayKey}`},
+      body: '{}',
+      redirect: 'error',
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!response.ok) console.warn(`Simulator stop failed: ${response.status}`);
+    return response.ok;
+  } catch (error) {
+    console.warn('Simulator stop failed', error);
+    return false;
+  }
+}
+
 /** Relays the public shift catalog and selected replay from the simulator. */
 export async function serveReplay(
   request: IncomingMessage,
@@ -197,8 +216,16 @@ export async function serveReplay(
     await startSharedReplay(request, response);
     return;
   }
+  if (request.method === 'DELETE') {
+    if (request.headers['sec-fetch-site'] === 'cross-site') {
+      response.writeHead(403).end();
+      return;
+    }
+    response.writeHead(await stopReplay() ? 204 : 502, {'Cache-Control': 'no-store'}).end();
+    return;
+  }
   if (request.method !== 'GET') {
-    response.writeHead(405, {Allow: 'GET, POST'}).end();
+    response.writeHead(405, {Allow: 'GET, POST, DELETE'}).end();
     return;
   }
   if (!replayKey) {
