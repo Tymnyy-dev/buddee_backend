@@ -1,6 +1,6 @@
 import type {AssistantContext} from '../context.js';
 import {recommendations} from '../evaluate.js';
-import {integer, parseOrder, record} from '../input.js';
+import {integer, parseOrder, parseTs, record} from '../input.js';
 
 /** Processes an order notification for the current driver. */
 export function notification(
@@ -23,7 +23,7 @@ export function notification(
   const ttl = integer(payload.ttl_s, 'ttl_s', 1, 3600);
   context.notification = {
     order,
-    expiresAt: Date.parse(ts.replace(' ', 'T') + 'Z') + ttl * 1000,
+    expiresAt: parseTs(ts) + ttl * 1000,
   };
   return recommendations(context, [order], ts);
 }

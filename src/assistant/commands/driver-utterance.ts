@@ -1,6 +1,11 @@
 import {defaultFilters} from '../context.js';
 import type {AssistantContext, WireReply} from '../context.js';
 import {integer, InvalidInput} from '../input.js';
+import {
+  normalizePhrase,
+  ORDER_ACCEPT,
+  ORDER_SKIP,
+} from '../language/confirmation.js';
 
 const RUBLE_LIMIT = 2147483647;
 
@@ -40,8 +45,9 @@ export function tryDriverUtterance(
     /^(?:ставь|ставка|предложи)\s+(\d+)(?:\s*(?:₽|р\.?|руб\.?|рублей))?$/.exec(
       text,
     );
-  const accept = /^(?:бери|беру|принимай|принять|давай|да)$/.test(text);
-  const skip = /^(?:пропусти|пропуск|скип|не надо|нет)$/.test(text);
+  const spoken = normalizePhrase(text);
+  const accept = ORDER_ACCEPT.has(spoken);
+  const skip = ORDER_SKIP.has(spoken);
   if (bid || accept || skip) {
     const orderId = target
       ? integer(Number(target[1]), 'order_id', 1)

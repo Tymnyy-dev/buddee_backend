@@ -16,7 +16,7 @@ const actor = { id: 'llm-test-driver', role: 'driver' }
 const emptyDriver = { id: 'llm-empty-driver', role: 'driver', token: 'test-empty-driver-token-for-llm' }
 const ts = '2025-12-19 23:30:00'
 
-test('Drivee exposes 56 tools on its WebSocket', { skip: !databaseUrl, timeout: 15000 }, async t => {
+test('Drivee exposes 59 tools on its WebSocket', { skip: !databaseUrl, timeout: 15000 }, async t => {
   const db = new pg.Pool({ connectionString: databaseUrl })
   t.after(() => db.end())
   const { rows: [existing] } = await db.query("SELECT to_regclass('orders') AS orders, to_regclass('pricing.history_import') AS history")
@@ -160,8 +160,8 @@ test('Drivee exposes 56 tools on its WebSocket', { skip: !databaseUrl, timeout: 
   const guest = await connect()
   const list = await guest.request('llm_tools_list', {})
   assert.equal(list.type, 'llm_tools')
-  assert.equal(list.payload.tools.length, 56)
-  assert.equal(new Set(list.payload.tools.map(tool => tool.name)).size, 56)
+  assert.equal(list.payload.tools.length, 59)
+  assert.equal(new Set(list.payload.tools.map(tool => tool.name)).size, 59)
   assert.equal((await guest.call('get_average_order_price', { time_zone: 'UTC' })).status, 'unauthorized')
   assert.equal((await guest.call('get_driver_statistics', { time_zone: 'UTC' })).status, 'unauthorized')
   assert.equal((await guest.call('get_area_demand', { zone_id: '5' })).status, 'invalid_arguments')

@@ -7,6 +7,13 @@ import {generate, InferenceError} from './inference.js';
 import type {Generate} from './inference.js';
 import {russianExamples} from './examples.js';
 import {extractParameters, normalize} from './parameters.js';
+import {
+  CONFIRM_REQUIRED,
+  requestConfirmation,
+  takeConfirmation,
+} from './confirmation.js';
+import {planCompound} from './compound.js';
+import {recordUtterance} from './metrics.js';
 import {observeSemanticCandidates} from './semantic-shadow.js';
 
 const EXACT_PHRASES: Record<string, string[]> = {
@@ -177,6 +184,10 @@ const WRITE_INTENT: Record<string, RegExp> = {
     /(?:хочу зарабатывать|установи|поставь|зад[а-я]*)[^.?!]*(?:в час|цел[а-я]* доход)/,
   exclude_area:
     /(?:исключи|убери|не предлагай)[^.?!]*(?:зон[а-я]*|район[а-я]*)/,
+  include_area:
+    /(?:верни|включи|разреши|снова показывай)[^.?!]*(?:зон[а-я]*|район[а-я]*)/,
+  reset_filters:
+    /(?:сбрось|сбросить|очисти|сними|убери)[^.?!]*(?:фильтр[а-я]*|ограничени[а-я]*)|покажи заказы без ограничени[а-я]*/,
 };
 function canWrite(name: string, phrase: string, args: Record<string, unknown>) {
   const text = normalize(phrase);
@@ -188,7 +199,11 @@ function canWrite(name: string, phrase: string, args: Record<string, unknown>) {
   ) {
     return false;
   }
-  if (name === 'start_shift' || name === 'end_shift') {
+  if (
+    name === 'start_shift' ||
+    name === 'end_shift' ||
+    name === 'reset_filters'
+  ) {
     return true;
   }
   return typeof Object.values(args)[0] === 'number';
@@ -259,6 +274,98 @@ export function answerFromResult(frame: WireReply | undefined): string {
     : CLARIFICATION;
 }
 
+/** Runs several filter commands from one phrase, stopping at the first failure. */
+async function executeCompound(
+  context: AssistantContext,
+  actor: Actor | undefined,
+  steps: {name: string; args: Record<string, unknown>}[],
+  ts: string,
+): Promise<WireReply[]> {
+  const frames: WireReply[] = [];
+  const done: string[] = [];
+  for (const step of steps) {
+    const replies = await callLlmTool(
+      context,
+      actor,
+      {name: step.name, arguments: step.args},
+      ts,
+    );
+    frames.push(...replies, {
+      type: 'llm_selected_tool',
+      payload: {name: step.name, arguments: step.args},
+    });
+    const text = answerFromResult(replies[0]);
+    const status = (replies[0]?.payload as {status?: unknown}).status;
+    if (status !== 'ok') {
+      done.push(`Не выполнено: ${text}`);
+      break;
+    }
+    done.push(text);
+  }
+  return [...frames, context.message(done.join(' '))];
+}
+
+const CONFIRMATION_PROMPTS: Record<string, string> = {
+  end_shift: 'Завершить смену? Скажите «да» или «нет».',
+};
+
+/** Calls a tool and builds the frames shared by every utterance path. */
+async function executeTool(
+  context: AssistantContext,
+  actor: Actor | undefined,
+  name: string,
+  args: Record<string, unknown>,
+  ts: string,
+): Promise<WireReply[]> {
+  const replies = await callLlmTool(
+    context,
+    actor,
+    {name, arguments: args},
+    ts,
+  );
+  return [
+    ...replies,
+    {type: 'llm_selected_tool', payload: {name, arguments: args}},
+    context.message(answerFromResult(replies[0])),
+  ];
+}
+
+/**
+ * Reads the text as an answer to a pending confirmation. Returns replies when
+ * the answer was handled, or null so the text is processed as a new phrase.
+ */
+export async function answerConfirmation(
+  context: AssistantContext,
+  actor: Actor | undefined,
+  text: string,
+  ts: string,
+): Promise<WireReply[] | null> {
+  const confirmation = takeConfirmation(context, text, ts);
+  if (confirmation.kind === 'expired') {
+    recordUtterance('expired');
+  } else if (confirmation.kind === 'declined') {
+    recordUtterance('declined');
+    return [context.message('Хорошо, смена продолжается.')];
+  } else if (confirmation.kind === 'confirmed') {
+    return runConfirmed(context, actor, confirmation.call, ts);
+  }
+  return null;
+}
+
+/** Runs a call the driver has just confirmed. */
+export async function runConfirmed(
+  context: AssistantContext,
+  actor: Actor | undefined,
+  call: {name: string; args: Record<string, unknown>},
+  ts: string,
+): Promise<WireReply[]> {
+  recordUtterance('confirmed', {tool: call.name});
+  return executeTool(context, actor, call.name, call.args, ts);
+}
+
+/** Drivers with a model request in progress, across all connections. */
+const inFlight = new Set<string>();
+
 /** Creates an assistant command handler with injectable inference. */
 export function createLanguageHandler(run: Generate = generate) {
   return async (
@@ -270,13 +377,20 @@ export function createLanguageHandler(run: Generate = generate) {
   ): Promise<WireReply[]> => {
     const text = commandText(body.text);
     const extracted = extractParameters(text, ts, body.time_zone);
+    const compound = planCompound(text, ts, body.time_zone);
+    if (compound) {
+      recordUtterance('compound', {candidates: compound.length});
+      return executeCompound(context, actor, compound, ts);
+    }
     const candidates = selectCandidates(text);
     observeSemanticCandidates(
       text,
       candidates.map((item) => item.tool.name),
       signal,
     );
-    if (!candidates.length) {
+    const count = candidates.length;
+    if (!count) {
+      recordUtterance('no_candidates');
       return [context.message(CLARIFICATION)];
     }
     const exact =
@@ -284,9 +398,28 @@ export function createLanguageHandler(run: Generate = generate) {
       candidates[0]!.aliases.some((alias) => literal(alias) === literal(text))
         ? candidates[0]!.tool
         : undefined;
-    let entry = exact;
+    // Один уверенный кандидат (не меньше двух совпавших слов) выполняется без
+    // модели: записывающие команды всё равно проходят `canWrite` ниже.
+    const single = candidates.length === 1 ? candidates[0]! : undefined;
+    const matches = single && 'matches' in single ? Number(single.matches) : 0;
+    const confident = single && matches >= 2 ? single.tool : undefined;
+    let entry = exact ?? confident;
+    let source: 'exact' | 'lexical' | 'llm' | 'fallback' = exact
+      ? 'exact'
+      : 'lexical';
+    let inferenceMs: number | undefined;
     if (!entry) {
+      source = 'llm';
+      const key = actor?.id;
+      if (key !== undefined && inFlight.has(key)) {
+        recordUtterance('busy', {candidates: count});
+        return [context.message('Предыдущий запрос ещё обрабатывается.')];
+      }
+      if (key !== undefined) {
+        inFlight.add(key);
+      }
       let output: string;
+      const started = performance.now();
       try {
         output = await run(
           promptFor(text, candidates),
@@ -295,28 +428,52 @@ export function createLanguageHandler(run: Generate = generate) {
         );
       } catch (error) {
         if (signal.aborted) {
+          recordUtterance('cancelled');
           return [];
         }
-        return [
-          context.message(
-            error instanceof InferenceError
-              ? error.message
-              : 'Модель сейчас недоступна.',
-          ),
-        ];
+        // Без модели безопасно выполнить только единственного кандидата,
+        // который не меняет состояние смены или фильтров.
+        const only = candidates.length === 1 ? candidates[0]!.tool : undefined;
+        if (
+          error instanceof InferenceError &&
+          only &&
+          !isControlMutation(only.name)
+        ) {
+          entry = only;
+          source = 'fallback';
+        } else {
+          recordUtterance('model_error', {candidates: count});
+          return [
+            context.message(
+              error instanceof InferenceError
+                ? error.message
+                : 'Модель сейчас недоступна.',
+            ),
+          ];
+        }
+      } finally {
+        inferenceMs = performance.now() - started;
+        if (key !== undefined) {
+          inFlight.delete(key);
+        }
       }
-      if (signal.aborted) {
-        return [];
-      }
-      const choice = parseChoice(output);
-      entry = candidates.find((item) => item.tool.name === choice)?.tool;
       if (!entry) {
-        return [context.message(CLARIFICATION)];
+        if (signal.aborted) {
+          return [];
+        }
+        const choice = parseChoice(output!);
+        entry = candidates.find((item) => item.tool.name === choice)?.tool;
+        if (!entry) {
+          recordUtterance('clarify', {candidates: count, inferenceMs});
+          return [context.message(CLARIFICATION)];
+        }
       }
     }
     const fields = Object.keys(entry.parameters.properties);
     const ambiguous = fields.filter((name) => extracted.ambiguous.has(name));
+    const tool = entry.name;
     if (ambiguous.length) {
+      recordUtterance('missing_parameters', {tool, candidates: count, inferenceMs});
       return [
         context.message(
           'Уточните ' +
@@ -334,6 +491,7 @@ export function createLanguageHandler(run: Generate = generate) {
       (name) => args[name] == null,
     );
     if (missing.length) {
+      recordUtterance('missing_parameters', {tool, candidates: count, inferenceMs});
       return [
         context.message(
           'Укажите ' +
@@ -343,6 +501,7 @@ export function createLanguageHandler(run: Generate = generate) {
       ];
     }
     if (isControlMutation(entry.name) && !canWrite(entry.name, text, args)) {
+      recordUtterance('write_rejected', {tool, candidates: count, inferenceMs});
       return [
         context.message(
           'Сформулируйте одну команду с явным действием и нужными параметрами.',
@@ -350,19 +509,34 @@ export function createLanguageHandler(run: Generate = generate) {
       ];
     }
     if (signal.aborted) {
+      recordUtterance('cancelled');
       return [];
     }
-    const replies = await callLlmTool(
-      context,
-      actor,
-      {name: entry.name, arguments: args},
-      ts,
+    if (CONFIRM_REQUIRED.has(entry.name)) {
+      requestConfirmation(context, entry.name, args, ts);
+      recordUtterance('confirm_requested', {
+        tool,
+        candidates: count,
+        inferenceMs,
+      });
+      return [
+        context.message(
+          CONFIRMATION_PROMPTS[entry.name] ??
+            'Подтвердить действие? Скажите «да» или «нет».',
+          null,
+          null,
+          'confirm',
+        ),
+      ];
+    }
+    const replies = await executeTool(context, actor, entry.name, args, ts);
+    recordUtterance(
+      source === 'exact' || source === 'lexical' || source === 'fallback'
+        ? source
+        : 'executed',
+      {tool, candidates: count, inferenceMs},
     );
-    return [
-      ...replies,
-      {type: 'llm_selected_tool', payload: {name: entry.name, arguments: args}},
-      context.message(answerFromResult(replies[0])),
-    ];
+    return replies;
   };
 }
 

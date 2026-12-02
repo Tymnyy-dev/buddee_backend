@@ -27,12 +27,22 @@ const WORDS: Record<string, number> = {
   восьми: 8,
   девять: 9,
   десять: 10,
+  двенадцать: 12,
+  тринадцать: 13,
+  четырнадцать: 14,
   пятнадцать: 15,
+  шестнадцать: 16,
+  семнадцать: 17,
+  восемнадцать: 18,
+  девятнадцать: 19,
   двадцать: 20,
   тридцать: 30,
   сорок: 40,
   пятьдесят: 50,
   шестьдесят: 60,
+  семьдесят: 70,
+  восемьдесят: 80,
+  девяносто: 90,
   сто: 100,
   двести: 200,
   триста: 300,
@@ -44,15 +54,53 @@ const WORDS: Record<string, number> = {
   девятьсот: 900,
   тысяча: 1000,
   тысячу: 1000,
+  тысячи: 1000,
+  тысяч: 1000,
   полтора: 1.5,
 };
-const QUANTITY = `(?<![а-я0-9.,+−-])(\\d+(?:[.,]\\d+)?|${Object.keys(WORDS)
+const WORD_PATTERN = Object.keys(WORDS)
   .sort((a, b) => b.length - a.length)
-  .join('|')})`;
+  .join('|');
+const QUANTITY = `(?<![а-я0-9.,+−-])(\\d+(?:[.,]\\d+)?|(?:${WORD_PATTERN})(?:\\s+(?:${WORD_PATTERN}))*(?![а-я]))`;
+const THOUSANDS = new Set(['тысяча', 'тысячу', 'тысячи', 'тысяч']);
+
+/**
+ * Converts digits or Russian number words ("двести пятьдесят", "две тысячи")
+ * to a number. Returns NaN for sequences that are not a valid number.
+ */
 function numberOf(text: string) {
-  return Object.hasOwn(WORDS, text)
-    ? WORDS[text]!
-    : Number(text.replace(',', '.'));
+  const words = text.split(/\s+/);
+  if (words.length === 1 && Object.hasOwn(WORDS, text)) {
+    return WORDS[text]!;
+  }
+  if (!words.every((word) => Object.hasOwn(WORDS, word))) {
+    return Number(text.replace(',', '.'));
+  }
+  let total = 0;
+  let current = 0;
+  let last = Infinity;
+  for (const word of words) {
+    if (THOUSANDS.has(word)) {
+      if (current === 0 && total === 0 && words.length > 1) {
+        return NaN;
+      }
+      total += (current || 1) * 1000;
+      current = 0;
+      last = 1000;
+      continue;
+    }
+    const value = WORDS[word]!;
+    // Каждое следующее слово должно быть меньше предыдущего разряда:
+    // «двести пятьдесят пять», но не «пять три».
+    const magnitude = value >= 100 ? 100 : value >= 20 ? 10 : 1;
+    const previous = last >= 1000 ? 1000 : last >= 100 ? 100 : last >= 20 ? 10 : 1;
+    if (!Number.isInteger(value) || magnitude >= previous && last !== Infinity) {
+      return NaN;
+    }
+    current += value;
+    last = value;
+  }
+  return total + current;
 }
 const ZONES = '(?:зон[а-я]*|район[а-я]*)';
 const UNIT_DISTANCE = '(км|километр[а-я]*|метр[а-я]*|м)(?![а-я])';
@@ -99,7 +147,9 @@ export function extractParameters(
   const values: Record<string, number | string> = Object.create(null);
   const ambiguous = new Set<string>();
   const add = (fields: string[], items: (number | string)[]) => {
-    const unique = [...new Set(items)];
+    const unique = [...new Set(items)].filter(
+      (item) => typeof item !== 'number' || !Number.isNaN(item),
+    );
     for (const name of fields) {
       if (unique.length === 1) {
         values[name] = unique[0]!;
@@ -209,6 +259,20 @@ export function extractParameters(
     numberOf(m[1]!),
   );
   add(['price_rub', 'goal_rub', 'income_rub'], money);
+  if (!money.length) {
+    // Без единицы число считается ценой только после явного слова-маркера.
+    add(
+      ['price_rub'],
+      positions(
+        text,
+        `(?:дешевле|минимум|не меньше|цен[ауы])\\s+${QUANTITY}(?!\\s*(?:км|километр|метр|м(?![а-я])|мин|час|%|зон|район))`,
+      ).map((m) => numberOf(m[1]!)),
+    );
+    add(
+      ['income_rub'],
+      positions(text, `${QUANTITY}\\s+в\\s+час`).map((m) => numberOf(m[1]!)),
+    );
+  }
   add(['date', 'start_date'], dateFor(text, ts));
   const explicitZone =
     phrase.match(/[A-Za-z]+\/[A-Za-z0-9_+/-]+/)?.[0] ??

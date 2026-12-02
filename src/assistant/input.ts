@@ -19,6 +19,11 @@ export interface Order {
   created_ts: string | null;
 }
 
+/** Parses an assistant timestamp such as `2025-12-19 23:30:00` as UTC. */
+export function parseTs(ts: string) {
+  return Date.parse(ts.replace(' ', 'T') + 'Z');
+}
+
 /** Validation failure for a Drivee assistant command. */
 export class InvalidInput extends Error {}
 

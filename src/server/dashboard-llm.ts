@@ -6,7 +6,11 @@ import {
   timestamp,
 } from '../assistant/input.js';
 import {callLlmTool, listLlmTools} from '../assistant/llm-tools.js';
-import {handleLanguage} from '../assistant/language/commands.js';
+import {
+  answerConfirmation,
+  handleLanguage,
+} from '../assistant/language/commands.js';
+import {commandText} from '../assistant/commands/driver-utterance.js';
 import {languageEnabled} from '../assistant/language/inference.js';
 import {isControlMutation} from '../assistant/control.js';
 import type {WireReply} from '../assistant/context.js';
@@ -130,7 +134,13 @@ export function dashboardLlmSession(signal: AbortSignal) {
               'Лимит запросов за подключение исчерпан',
             );
           }
-          frames = await handleLanguage(context, actor, body, ts, signal);
+          frames =
+            (await answerConfirmation(
+              context,
+              actor,
+              commandText(body.text),
+              ts,
+            )) ?? (await handleLanguage(context, actor, body, ts, signal));
         } else {
           frames = await callLlmTool(context, actor, body, ts);
         }

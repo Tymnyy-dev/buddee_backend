@@ -1,6 +1,8 @@
 import {createServer} from 'node:http';
 import {randomUUID} from 'node:crypto';
 import {WebSocketServer} from 'ws';
+import {startMetricsLog} from './assistant/language/metrics.js';
+import {warmUpLanguage} from './assistant/language/inference.js';
 import {driveeOriginAllowed, startAssistantSocket} from './assistant/socket.js';
 import type {Actor} from './domain/request.js';
 import {authenticate} from './server/auth.js';
@@ -146,4 +148,6 @@ server.listen(port, host, () => {
   if (address && typeof address === 'object') {
     console.log(`WebSocket listening on ${host}:${address.port}/ws`);
   }
+  startMetricsLog();
+  void warmUpLanguage();
 });

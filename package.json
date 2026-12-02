@@ -10,7 +10,9 @@
     "build": "tsc",
     "start": "node dist/server.js",
     "migrate": "node dist/migrate.js",
-    "check": "tsc --noEmit"
+    "check": "tsc --noEmit",
+    "test": "tsc && node --test test/*.test.mjs",
+    "eval": "tsc && node scripts/eval-language.mjs"
   },
   "dependencies": {
     "@huggingface/transformers": "4.3.2",

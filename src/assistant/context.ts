@@ -1,5 +1,7 @@
 import type {EconomicsSettings} from '../pricing/model.js';
+import {parseTs} from './input.js';
 import type {Filters, Order} from './input.js';
+import type {PendingConfirmation} from './language/confirmation.js';
 
 /** Assistant response frame. The object type is assignable to a JSON record. */
 export type WireReply = {
@@ -24,9 +26,14 @@ export class AssistantContext {
   feed = new Map<number, Order>();
   notification: {order: Order; expiresAt: number} | null = null;
   lastRecommended: number | null = null;
+  pendingConfirmation: PendingConfirmation | null = null;
   readonly decisions = new Set<number>();
   readonly announced = new Set<number>();
   readonly commandIds = new Set<string>();
+  /** Cached order evaluations keyed by order id, see evaluate.ts. */
+  readonly evaluations = new Map<number, {key: string; expires: number; result: object}>();
+  /** Last skip reason sent per order, so repeats are not re-sent. */
+  readonly reportedSkips = new Map<number, string>();
 
   reset() {
     this.economics = null;
@@ -37,9 +44,12 @@ export class AssistantContext {
     this.feed.clear();
     this.notification = null;
     this.lastRecommended = null;
+    this.pendingConfirmation = null;
     this.decisions.clear();
     this.announced.clear();
     this.commandIds.clear();
+    this.evaluations.clear();
+    this.reportedSkips.clear();
   }
 
   message(
@@ -99,7 +109,7 @@ export class AssistantContext {
   }
 
   activeNotification(ts: string) {
-    const now = Date.parse(ts.replace(' ', 'T') + 'Z');
+    const now = parseTs(ts);
     const notification = this.notification;
     return notification && now < notification.expiresAt
       ? notification.order

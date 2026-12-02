@@ -127,6 +127,17 @@ const successMessages: Record<ToolName, (data: Data) => string> = {
   set_max_pickup_distance: (data) =>
     `Установлена максимальная дистанция подачи — ${amount(object(data.filters).max_pickup_m, 'м')}.`,
   exclude_area: () => 'Зона исключена из фильтра заказов.',
+  include_area: () => 'Зона возвращена в рекомендации.',
+  reset_filters: () => 'Фильтры заказов сброшены.',
+  get_filters: (data) => {
+    const {min_price, max_pickup_m, excluded_zones} = object(data.filters);
+    const zones = Array.isArray(excluded_zones) ? excluded_zones : [];
+    return [
+      `Минимальная цена — ${typeof min_price === 'number' ? money(min_price) : 'не задана'}`,
+      `подача — ${typeof max_pickup_m === 'number' ? amount(max_pickup_m, 'м') : 'без ограничения'}`,
+      `исключённые зоны — ${zones.length ? zones.join(', ') : 'нет'}.`,
+    ].join('; ');
+  },
   set_target_hourly_income: metric('Целевой доход', 'target_hourly_income_rub', '₽/ч'),
   show_demand_heatmap: () => 'На карте показан прогноз спроса по зонам.',
   show_profitable_zones: zones('На карте показаны зоны с высоким прогнозом спроса', 'Зон с высоким прогнозом спроса для отображения на карте нет.'),

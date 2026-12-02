@@ -10,6 +10,7 @@ import type {Actor} from '../domain/request.js';
 import {refreshSessions} from '../server/session.js';
 import {changeShift} from '../shifts.js';
 import {stopReplay} from '../server/replay-http.js';
+import {defaultFilters} from './context.js';
 import type {AssistantContext, WireReply} from './context.js';
 import {InvalidInput} from './input.js';
 
@@ -43,6 +44,24 @@ export const controlTools = {
       'Исключить указанную зону назначения из рекомендаций текущей смены.',
     properties: {zone_id: zone},
     required: ['zone_id'],
+  },
+  include_area: {
+    description:
+      'Вернуть ранее исключённую зону назначения в рекомендации текущей смены.',
+    properties: {zone_id: zone},
+    required: ['zone_id'],
+  },
+  reset_filters: {
+    description:
+      'Сбросить фильтры заказов: минимальную цену, дистанцию подачи и исключённые зоны.',
+    properties: {},
+    required: [],
+  },
+  get_filters: {
+    description:
+      'Какие фильтры заказов сейчас действуют: цена, подача и исключённые зоны?',
+    properties: {},
+    required: [],
   },
   show_demand_heatmap: {
     description:
@@ -229,6 +248,18 @@ export async function callControlTool(
       max_pickup_m: Number(args.distance_m),
     };
   }
+  if (name === 'reset_filters') {
+    context.filters = defaultFilters();
+  }
+  if (name === 'include_area') {
+    const zoneId = Number(args.zone_id);
+    context.filters = {
+      ...context.filters,
+      excluded_zones: context.filters.excluded_zones.filter(
+        (id) => id !== zoneId,
+      ),
+    };
+  }
   if (name === 'exclude_area') {
     const zoneId = Number(args.zone_id);
     if (!context.filters.excluded_zones.includes(zoneId)) {
@@ -255,6 +286,7 @@ export function isControlMutation(name: unknown) {
     typeof name === 'string' &&
     isControlTool(name) &&
     name !== 'show_demand_heatmap' &&
-    name !== 'show_profitable_zones'
+    name !== 'show_profitable_zones' &&
+    name !== 'get_filters'
   );
 }

@@ -3,14 +3,29 @@ import {Worker} from 'node:worker_threads';
 /** Whether driver utterances may use the inference worker. */
 export const languageEnabled = process.env.LLM_ENABLED === '1';
 
-/** Default inference deadline in milliseconds. */
-export const inferenceTimeout = 180_000;
+/** Default inference deadline in milliseconds (`LLM_TIMEOUT_MS` overrides). */
+export const inferenceTimeout = positiveNumber(process.env.LLM_TIMEOUT_MS, 30_000);
+
+/** Time an abandoned inference may run before the worker is replaced. */
+const orphanLimit = 120_000;
+
+/** Deadline for the first request, which may download and load the model. */
+export const warmupTimeout = positiveNumber(
+  process.env.LLM_WARMUP_TIMEOUT_MS,
+  300_000,
+);
+
+function positiveNumber(value: string | undefined, fallback: number) {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
 
 /** Signature for cancellable command inference. */
 export type Generate = (
   prompt: string,
   signal: AbortSignal,
   allowed: string[],
+  timeoutMs?: number,
 ) => Promise<string>;
 
 /** Inference failure that can be reported to the driver. */
@@ -34,6 +49,27 @@ export function createGenerator(
   let active: Job | undefined;
   let worker: Worker | undefined;
   let restarting = false;
+  // Воркер ещё считает ответ для задачи, которую уже отменили или не дождались.
+  let orphaned = false;
+  let orphanTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function release() {
+    orphaned = false;
+    clearTimeout(orphanTimer);
+    next();
+  }
+
+  function restart() {
+    restarting = true;
+    orphaned = false;
+    clearTimeout(orphanTimer);
+    const old = worker;
+    worker = undefined;
+    void (old?.terminate() ?? Promise.resolve()).finally(() => {
+      restarting = false;
+      next();
+    });
+  }
 
   function finish(job: Job, error?: Error, text?: string) {
     const running = active === job;
@@ -61,18 +97,17 @@ export function createGenerator(
       finish(job, error);
       return;
     }
-    restarting = true;
-    const old = worker;
-    worker = undefined;
+    // Завершать воркер во время нативного инференса нельзя: onnxruntime
+    // роняет весь процесс. Отвечаем водителю сразу, а воркеру даём доработать.
+    // Если он не отвечает слишком долго, перезапускаем его как крайнюю меру.
+    orphaned = true;
+    orphanTimer = setTimeout(restart, orphanLimit);
+    orphanTimer.unref();
     finish(job, error);
-    void (old?.terminate() ?? Promise.resolve()).finally(() => {
-      restarting = false;
-      next();
-    });
   }
 
   function next() {
-    if (active || restarting) {
+    if (active || restarting || orphaned) {
       return;
     }
     const job = waiting.shift();
@@ -88,22 +123,34 @@ export function createGenerator(
           if (worker !== current) {
             return;
           }
+          worker = undefined;
+          orphaned = false;
+          clearTimeout(orphanTimer);
           if (active) {
-            stop(active, new InferenceError('Модель сейчас недоступна.'));
+            finish(active, new InferenceError('Модель сейчас недоступна.'));
           } else {
-            worker = undefined;
+            next();
           }
         };
         current.on('error', lost);
         current.on('exit', lost);
         current.on('message', (data) => {
-          if (worker !== current || !active) {
+          if (worker !== current) {
+            return;
+          }
+          if (orphaned) {
+            release();
+            return;
+          }
+          if (!active) {
             return;
           }
           if (typeof data?.text === 'string') {
             finish(active, undefined, data.text);
           } else {
-            stop(
+            // Ошибка генерации не портит воркер: оставляем его с загруженной
+            // моделью, иначе следующий запрос снова грузит веса.
+            finish(
               active,
               new InferenceError(
                 'Модель сейчас недоступна. Проверьте кэш модели на сервере.',
@@ -115,11 +162,12 @@ export function createGenerator(
       }
       worker.postMessage({prompt: job.prompt, allowed: job.allowed});
     } catch {
-      stop(job, new InferenceError('Не удалось запустить модель.'));
+      worker = undefined;
+      finish(job, new InferenceError('Не удалось запустить модель.'));
     }
   }
 
-  return (prompt, signal, allowed) =>
+  return (prompt, signal, allowed, timeoutMs = timeout) =>
     new Promise((resolve, reject) => {
       if (signal.aborted) {
         return reject(new InferenceError('Запрос отменён.'));
@@ -137,7 +185,7 @@ export function createGenerator(
       };
       job.timer = setTimeout(
         () => stop(job, new InferenceError('Истекло время ожидания модели.')),
-        timeout,
+        timeoutMs,
       );
       signal.addEventListener('abort', job.abort, {once: true});
       waiting.push(job);
@@ -147,3 +195,29 @@ export function createGenerator(
 
 /** Runs inference through the process-wide worker queue. */
 export const generate = createGenerator();
+
+/** Loads the model before the first driver request so it does not stall. */
+export async function warmUpLanguage(run: Generate = generate) {
+  if (!languageEnabled) {
+    return;
+  }
+  const started = performance.now();
+  try {
+    await run(
+      'Определи цель фразы водителя. Ответ только в JSON: {"name":"clarify"}.',
+      new AbortController().signal,
+      [],
+      warmupTimeout,
+    );
+    console.info(
+      'Language model ready in',
+      Math.round(performance.now() - started),
+      'ms',
+    );
+  } catch (error) {
+    console.warn(
+      'Language model warm-up failed:',
+      error instanceof Error ? error.message : 'Unknown error',
+    );
+  }
+}

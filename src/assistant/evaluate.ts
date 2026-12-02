@@ -66,7 +66,7 @@ export function toPricingOrder(
   });
 }
 
-async function evaluate(order: Order, context: AssistantContext, ts: string) {
+async function computeEvaluation(order: Order, context: AssistantContext, ts: string) {
   const {min_price, max_pickup_m, excluded_zones} = context.filters;
   const {passenger_price: price, pickup_m: pickup} = order;
   if (min_price !== null && (price === null || price < min_price)) {
@@ -99,6 +99,58 @@ async function evaluate(order: Order, context: AssistantContext, ts: string) {
   };
 }
 
+type Evaluation = Awaited<ReturnType<typeof computeEvaluation>>;
+const evaluationTtlMs = 60_000;
+const cacheLimit = 4096;
+const concurrency = 8;
+
+function setBounded<K, V>(map: Map<K, V>, key: K, value: V) {
+  if (!map.has(key) && map.size >= cacheLimit) {
+    map.delete(map.keys().next().value!);
+  }
+  map.set(key, value);
+}
+
+/** Evaluates an order, reusing a result while its inputs are unchanged. */
+async function evaluate(order: Order, context: AssistantContext, ts: string) {
+  const key = JSON.stringify([
+    order,
+    context.filters,
+    context.economics,
+    order.created_ts ?? null,
+  ]);
+  const cached = context.evaluations.get(order.order_id);
+  if (cached && cached.key === key && cached.expires > Date.now()) {
+    return cached.result as Evaluation;
+  }
+  const result = await computeEvaluation(order, context, ts);
+  setBounded(context.evaluations, order.order_id, {
+    key,
+    expires: Date.now() + evaluationTtlMs,
+    result,
+  });
+  return result;
+}
+
+/** Runs the task for every item with bounded parallelism, keeping order. */
+async function mapLimited<T, R>(
+  items: T[],
+  limit: number,
+  task: (item: T) => Promise<R>,
+) {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  await Promise.all(
+    Array.from({length: Math.min(limit, items.length)}, async () => {
+      while (next < items.length) {
+        const index = next++;
+        results[index] = await task(items[index]!);
+      }
+    }),
+  );
+  return results;
+}
+
 /** Builds assistant messages for the eligible orders in the feed. */
 export async function recommendations(
   context: AssistantContext,
@@ -107,20 +159,29 @@ export async function recommendations(
 ): Promise<WireReply[]> {
   const skipped: {order_id: number; reason: string}[] = [];
   let best: {orderId: number; bid: number; score: number} | undefined;
-  for (const order of orders) {
-    if (
-      context.decisions.has(order.order_id) ||
-      context.announced.has(order.order_id)
-    ) {
-      continue;
-    }
-    const result = await evaluate(order, context, ts);
+  const pending = [...orders].filter(
+    (order) =>
+      !context.decisions.has(order.order_id) &&
+      !context.announced.has(order.order_id),
+  );
+  const results = await mapLimited(pending, concurrency, (order) =>
+    evaluate(order, context, ts),
+  );
+  pending.forEach((order, index) => {
+    const result = results[index]!;
     if (result.reason !== undefined) {
-      skipped.push({order_id: order.order_id, reason: result.reason});
-    } else if (!best || result.score > best.score) {
-      best = {orderId: order.order_id, bid: result.bid, score: result.score};
+      // Повторяем причину пропуска только если она изменилась.
+      if (context.reportedSkips.get(order.order_id) !== result.reason) {
+        setBounded(context.reportedSkips, order.order_id, result.reason);
+        skipped.push({order_id: order.order_id, reason: result.reason});
+      }
+    } else {
+      context.reportedSkips.delete(order.order_id);
+      if (!best || result.score > best.score) {
+        best = {orderId: order.order_id, bid: result.bid, score: result.score};
+      }
     }
-  }
+  });
   const replies = skipped.length ? [context.skipped(skipped)] : [];
   if (best) {
     if (context.announced.size >= 4096) {

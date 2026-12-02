@@ -22,7 +22,7 @@ import {notificationExpired} from './commands/notification-expired.js';
 import {notification} from './commands/notification.js';
 import {shiftEnd} from './commands/shift-end.js';
 import {shiftStart} from './commands/shift-start.js';
-import {handleLanguage} from './language/commands.js';
+import {answerConfirmation, handleLanguage} from './language/commands.js';
 import {languageEnabled} from './language/inference.js';
 
 const origins = new Set(
@@ -182,21 +182,24 @@ export function startAssistantSocket(ws: WebSocket, actor?: Actor) {
         if (utteranceIds.has(eventId)) {
           return;
         }
-        if (utteranceIds.size >= 4096) {
-          throw new InvalidInput(
-            'Лимит текстовых команд за подключение исчерпан',
-          );
-        }
         const body = record(data.payload);
         const text = commandText(body.text);
-        const legacy = context.active
-          ? tryDriverUtterance(context, text, ts)
-          : null;
+        // Ответ на вопрос о подтверждении разбирается раньше обычных команд.
+        const confirmed = await answerConfirmation(context, actor, text, ts);
+        const legacy =
+          confirmed === null && context.active
+            ? tryDriverUtterance(context, text, ts)
+            : null;
         const replies =
+          confirmed ??
           legacy ??
           (await handleLanguage(context, actor, body, ts, disconnected.signal));
         if (disconnected.signal.aborted) {
           return;
+        }
+        if (utteranceIds.size >= 4096) {
+          // Вытесняем самый старый идентификатор, как в controlResults.
+          utteranceIds.delete(utteranceIds.values().next().value!);
         }
         utteranceIds.add(eventId);
         for (const reply of replies) {
