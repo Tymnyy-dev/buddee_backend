@@ -12,7 +12,8 @@
     "migrate": "node dist/migrate.js",
     "check": "tsc --noEmit",
     "test": "tsc && node --test test/*.test.mjs",
-    "eval": "tsc && node scripts/eval-language.mjs"
+    "eval": "tsc && node scripts/eval-language.mjs",
+    "eval:fusion": "tsc && node scripts/eval-fusion.mjs"
   },
   "dependencies": {
     "@huggingface/transformers": "4.3.2",

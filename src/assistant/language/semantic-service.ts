@@ -1,6 +1,6 @@
 import {createServer} from 'node:http';
 import {env, pipeline} from '@huggingface/transformers';
-import {russianExamples} from './examples.js';
+import {OFF_TOPIC, offTopicExamples, russianExamples} from './examples.js';
 import {trainSemanticClassifier} from './semantic.js';
 
 env.allowRemoteModels = false;
@@ -33,6 +33,9 @@ async function load() {
       for (const text of phrases) {
         examples.push({name, vector: await embed(text)});
       }
+    }
+    for (const text of offTopicExamples) {
+      examples.push({name: OFF_TOPIC, vector: await embed(text)});
     }
     const rank = trainSemanticClassifier(examples);
     return async (text: string) => rank(await embed(text));

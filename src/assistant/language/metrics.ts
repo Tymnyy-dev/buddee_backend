@@ -1,8 +1,10 @@
 /** Outcome of one driver utterance handled by the language layer. */
 export type UtteranceOutcome =
   | 'no_candidates'
+  | 'off_topic'
   | 'exact'
   | 'lexical'
+  | 'fused'
   | 'llm'
   | 'fallback'
   | 'clarify'

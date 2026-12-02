@@ -3,6 +3,15 @@ import {Worker} from 'node:worker_threads';
 /** Whether driver utterances may use the inference worker. */
 export const languageEnabled = process.env.LLM_ENABLED === '1';
 
+/**
+ * How a phrase is matched to a function: `fusion` combines the lexical and
+ * semantic rankings and needs no generative model; `model` also asks the
+ * local language model to choose between candidates (`LLM_ENGINE=model`).
+ */
+export function languageEngine() {
+  return process.env.LLM_ENGINE === 'model' ? 'model' : 'fusion';
+}
+
 /** Default inference deadline in milliseconds (`LLM_TIMEOUT_MS` overrides). */
 export const inferenceTimeout = positiveNumber(process.env.LLM_TIMEOUT_MS, 30_000);
 
@@ -198,7 +207,7 @@ export const generate = createGenerator();
 
 /** Loads the model before the first driver request so it does not stall. */
 export async function warmUpLanguage(run: Generate = generate) {
-  if (!languageEnabled) {
+  if (!languageEnabled || languageEngine() !== 'model') {
     return;
   }
   const started = performance.now();

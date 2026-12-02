@@ -14,7 +14,9 @@ import {
 } from './confirmation.js';
 import {planCompound} from './compound.js';
 import {recordUtterance} from './metrics.js';
-import {observeSemanticCandidates} from './semantic-shadow.js';
+import {fuse} from './fusion.js';
+import {languageEngine} from './inference.js';
+import {rankSemantic} from './semantic-client.js';
 
 const EXACT_PHRASES: Record<string, string[]> = {
   get_best_demand_zones: [
@@ -226,6 +228,8 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+const OFF_TOPIC_REPLY =
+  'Я помогаю с заказами, спросом и настройками смены. Переформулируйте запрос.';
 const CLARIFICATION =
   'Уточните запрос. Укажите номер зоны или заказа, если он нужен для ответа.';
 const FIELD_NAMES: Record<string, string> = {
@@ -303,6 +307,25 @@ async function executeCompound(
     done.push(text);
   }
   return [...frames, context.message(done.join(' '))];
+}
+
+/** Finds a catalog entry by function name. */
+function toolByName(name: string) {
+  return index.find((item) => item.tool.name === name)?.tool;
+}
+
+/** Short driver-facing label of a function: its first sentence. */
+function label(name: string) {
+  const description = toolByName(name)?.description ?? name;
+  return description.split(/(?<=[?.])\s/)[0]!.replace(/\.$/, '');
+}
+
+/** Asks the driver which of the likeliest functions was meant. */
+function optionsQuestion(options: string[]) {
+  const [first, second] = options;
+  return first && second
+    ? `Уточните: «${label(first)}» или «${label(second)}»? Повторите запрос подробнее.`
+    : CLARIFICATION;
 }
 
 const CONFIRMATION_PROMPTS: Record<string, string> = {
@@ -383,16 +406,7 @@ export function createLanguageHandler(run: Generate = generate) {
       return executeCompound(context, actor, compound, ts);
     }
     const candidates = selectCandidates(text);
-    observeSemanticCandidates(
-      text,
-      candidates.map((item) => item.tool.name),
-      signal,
-    );
     const count = candidates.length;
-    if (!count) {
-      recordUtterance('no_candidates');
-      return [context.message(CLARIFICATION)];
-    }
     const exact =
       candidates.length === 1 &&
       candidates[0]!.aliases.some((alias) => literal(alias) === literal(text))
@@ -403,12 +417,46 @@ export function createLanguageHandler(run: Generate = generate) {
     const single = candidates.length === 1 ? candidates[0]! : undefined;
     const matches = single && 'matches' in single ? Number(single.matches) : 0;
     const confident = single && matches >= 2 ? single.tool : undefined;
-    let entry = exact ?? confident;
-    let source: 'exact' | 'lexical' | 'llm' | 'fallback' = exact
+    // Однозначную лексику без сверки с MiniLM выполняет только режим с моделью.
+    let entry = exact ?? (languageEngine() === 'model' ? confident : undefined);
+    let source: 'exact' | 'lexical' | 'fused' | 'llm' | 'fallback' = exact
       ? 'exact'
       : 'lexical';
     let inferenceMs: number | undefined;
+    if (!entry && languageEngine() === 'fusion') {
+      const semantic = await rankSemantic(text, signal);
+      if (signal.aborted) {
+        recordUtterance('cancelled');
+        return [];
+      }
+      // Без MiniLM остаётся прежняя лексика: уверенный единственный кандидат.
+      const fused =
+        semantic === null && confident
+          ? {auto: confident.name, options: [confident.name]}
+          : fuse(
+              candidates.map((item) => item.tool.name),
+              semantic,
+              confident !== undefined,
+            );
+      const chosen = fused.auto ? toolByName(fused.auto) : undefined;
+      if (fused.offTopic) {
+        recordUtterance('off_topic', {candidates: count});
+        return [context.message(OFF_TOPIC_REPLY)];
+      }
+      if (!chosen) {
+        recordUtterance(count ? 'clarify' : 'no_candidates', {
+          candidates: count,
+        });
+        return [context.message(optionsQuestion(fused.options))];
+      }
+      entry = chosen;
+      source = semantic === null ? 'lexical' : 'fused';
+    }
     if (!entry) {
+      if (!count) {
+        recordUtterance('no_candidates');
+        return [context.message(CLARIFICATION)];
+      }
       source = 'llm';
       const key = actor?.id;
       if (key !== undefined && inFlight.has(key)) {
@@ -531,9 +579,7 @@ export function createLanguageHandler(run: Generate = generate) {
     }
     const replies = await executeTool(context, actor, entry.name, args, ts);
     recordUtterance(
-      source === 'exact' || source === 'lexical' || source === 'fallback'
-        ? source
-        : 'executed',
+      source === 'llm' ? 'executed' : source,
       {tool, candidates: count, inferenceMs},
     );
     return replies;

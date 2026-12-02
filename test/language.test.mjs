@@ -94,6 +94,7 @@ test('a worker that exits is replaced for the next request', async () => {
 })
 
 test('Russian language lookup and validated execution', { skip: !process.env.DATABASE_URL }, async () => {
+  process.env.LLM_ENGINE = 'model'
   const { AssistantContext } = await import('../dist/assistant/context.js')
   const { createLanguageHandler, selectCandidates } = await import('../dist/assistant/language/commands.js')
   const ts = '2025-12-19 23:30:00'
@@ -369,4 +370,31 @@ test('compound filter commands are split only when every part is complete', asyn
     'Где лучше работать в зоне 3 и зоне 5?',
     'Покажи спрос в зоне 5 и зоне 6',
   ]) assert.equal(plan(text), null, text)
+})
+
+test('fusion runs a clear, well supported leader and otherwise asks', async () => {
+  const { fuse } = await import('../dist/assistant/language/fusion.js')
+  const sem = (...pairs) => pairs.map(([name, score]) => ({ name, score }))
+  // Оба метода согласны и оценка достаточная: выполняется сразу.
+  assert.equal(fuse(['a', 'b', 'c'], sem(['a', 0.5], ['c', 0.3], ['b', 0.2])).auto, 'a')
+  // Согласие, но оценка MiniLM ниже порога согласия: вопрос.
+  assert.equal(fuse(['a', 'b'], sem(['a', 0.1], ['b', 0.05])).auto, null)
+  // Лидер лексики поддержан вторым местом семантики, но перевеса нет: вопрос.
+  const split = fuse(['a', 'b'], sem(['b', 0.6], ['a', 0.5]))
+  assert.equal(split.auto, null)
+  assert.deepEqual([...split.options].sort(), ['a', 'b'])
+  // Расхождение лексики и MiniLM требует более высокой оценки.
+  assert.equal(fuse(['x', 'a'], sem(['a', 0.5], ['z', 0.3])).auto, 'a')
+  assert.equal(fuse(['x', 'a'], sem(['a', 0.3], ['z', 0.2])).auto, null)
+  // Единственный уверенный лексический кандидат должен быть в топ-3 MiniLM.
+  assert.equal(fuse(['a'], sem(['q', 0.6], ['w', 0.5], ['e', 0.4], ['a', 0.3]), true).auto, null)
+  assert.equal(fuse(['a'], sem(['q', 0.6], ['a', 0.5], ['e', 0.4]), true).auto, 'a')
+  // Нет семантики: автоматически ничего не выполняется, остаются два варианта.
+  assert.deepEqual(fuse(['a', 'b', 'c'], null), { auto: null, options: ['a', 'b'] })
+  assert.equal(fuse([], sem(['a', 0.6], ['b', 0.5])).auto, null)
+  const off = fuse(['a'], sem(['__off_topic__', 0.7], ['a', 0.6]), true)
+  assert.deepEqual([off.auto, off.offTopic], [null, true])
+  assert.equal(fuse(['a'], sem(['a', 0.6], ['__off_topic__', 0.5])).auto, 'a')
+  assert.equal(fuse([], sem(['a', 0.6])).auto, 'a')
+  assert.deepEqual(fuse([], []), { auto: null, options: [] })
 })
