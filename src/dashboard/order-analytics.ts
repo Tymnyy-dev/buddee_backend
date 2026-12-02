@@ -205,7 +205,7 @@ async function show(
   order: DashboardOrderFrame,
   mode: OpenMode,
 ) {
-  if (!token) {
+  if (token === undefined) {
     return;
   }
   if (current?.id === order.id) {

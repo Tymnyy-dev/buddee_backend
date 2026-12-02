@@ -32,6 +32,7 @@ const analyticsTab = document.querySelector<HTMLElement>('#analytics-tab')!;
 const heading = document.querySelector<HTMLElement>('h1')!;
 interface Session {
   token: string;
+  admin?: boolean;
   retryDelay: number;
   socket?: WebSocket;
   retryTimer?: number;
@@ -45,10 +46,12 @@ type DashboardMessage =
       type: 'dashboard.snapshot';
       orders: DashboardOrderFrame[];
       shiftEvents: ShiftEvent[];
+      admin?: boolean;
       llm_test_mode?: boolean;
       llm_language_enabled?: boolean;
     }
-  | {type: 'dashboard.cleared' | 'error'};
+  | {type: 'dashboard.cleared'}
+  | {type: 'error'; code?: string};
 
 let session: Session | undefined;
 
@@ -124,7 +127,7 @@ function connect(current: Session) {
   current.connectionTimer = window.setTimeout(() => socket.close(), 8000);
 
   socket.addEventListener('open', () => {
-    if (session === current) {
+    if (session === current && current.token) {
       socket.send(
         JSON.stringify({type: 'dashboard.auth', token: current.token}),
       );
@@ -144,6 +147,11 @@ function connect(current: Session) {
       return;
     }
     if (message.type === 'dashboard.snapshot') {
+      current.admin = message.admin === true;
+      llmTab.hidden = !current.admin;
+      login.hidden = current.admin;
+      exit.hidden = !current.admin;
+      connectButton.disabled = false;
       connectLlmDashboard(
         socket,
         message.llm_test_mode === true,
@@ -156,16 +164,18 @@ function connect(current: Session) {
       renderShifts(message.shiftEvents);
       showPricing(latestReplayOrder(), current.token);
       setConnection('live', 'Подключено');
-      clearButton.disabled = current.clearTimer !== undefined;
+      clearButton.disabled = !current.admin || current.clearTimer !== undefined;
       if (feed.hidden) {
         tabs.hidden = false;
-        login.hidden = true;
-        exit.hidden = false;
         feed.hidden = false;
         shifts.hidden = false;
         tokenInput.value = '';
-        exit.focus();
       }
+    }
+    if (message.type === 'error' && message.code === 'unauthorized') {
+      current.token = '';
+      connectButton.disabled = false;
+      showClearResult('Неверный токен администратора.');
     }
     if (
       current.clearTimer !== undefined &&
@@ -187,7 +197,7 @@ function connect(current: Session) {
     }
   });
 
-  socket.addEventListener('close', (event) => {
+  socket.addEventListener('close', () => {
     if (session !== current) {
       return;
     }
@@ -201,20 +211,6 @@ function connect(current: Session) {
       );
     }
     clearButton.disabled = true;
-    if (event.code === 4401) {
-      disconnect('Токен недействителен. Проверьте его и попробуйте снова.');
-      return;
-    }
-    if (event.code === 4403) {
-      disconnect(
-        'Доступ к панели не настроен. Задайте DASHBOARD_TOKEN на сервере.',
-      );
-      return;
-    }
-    if (feed.hidden) {
-      disconnect('Не удалось подключиться к панели. Попробуйте снова.');
-      return;
-    }
     setConnection('error', 'Связь прервана. Повторяем подключение…');
     current.retryTimer = window.setTimeout(
       () => connect(current),
@@ -228,7 +224,7 @@ clearButton.addEventListener('click', () => {
   const current = session;
   const socket = current?.socket;
   if (
-    !current ||
+    !current?.admin ||
     socket?.readyState !== WebSocket.OPEN ||
     clearButton.disabled ||
     !window.confirm(
@@ -247,12 +243,20 @@ clearButton.addEventListener('click', () => {
 login.addEventListener('submit', (event) => {
   event.preventDefault();
   const token = tokenInput.value.trim();
-  if (!token || session) {
-    return;
-  }
-  session = {token, retryDelay: 1000};
+  if (!token || !session || session.socket?.readyState !== WebSocket.OPEN) return;
+  session.token = token;
   connectButton.disabled = true;
+  session.socket.send(JSON.stringify({type: 'dashboard.auth', token}));
+});
+
+function connectPublic() {
+  session = {token: '', retryDelay: 1000};
   setConnection('', 'Подключение…');
   connect(session);
+}
+
+exit.addEventListener('click', () => {
+  disconnect();
+  connectPublic();
 });
-exit.addEventListener('click', () => disconnect());
+connectPublic();

@@ -16,11 +16,61 @@ interface DriverOffer {
   offerId: string | null;
 }
 
-/** Returns all eligible offers inside the first nonempty 2 km radius. */
+const offerLimit = 5;
+
+const eligibleOffers = `
+  SELECT o.id, CASE WHEN pickup.zone_id = $2::text THEN 0
+    ELSE d.distance_km END AS distance_km
+  FROM orders o
+  CROSS JOIN LATERAL (
+    SELECT substring(o.pickup FROM '^Зона ([1-9][0-9]{0,15})$') AS zone_id
+  ) pickup
+  LEFT JOIN pricing.zone_distances d
+    ON pickup.zone_id IS NOT NULL
+    AND d.zone_a = LEAST($2::text COLLATE "C", pickup.zone_id COLLATE "C")
+    AND d.zone_b = GREATEST($2::text COLLATE "C", pickup.zone_id COLLATE "C")
+  WHERE o.status = 'open'
+    AND EXISTS (SELECT 1 FROM driver_shifts WHERE driver_id = $1)
+    AND (pickup.zone_id = $2::text OR d.distance_km IS NOT NULL)
+    AND NOT EXISTS (SELECT 1 FROM responses r
+      WHERE r.order_id = o.id AND r.driver_id = $1)
+    AND NOT EXISTS (SELECT 1 FROM driver_order_offers f
+      WHERE f.order_id = o.id AND f.driver_id = $1 AND f.hidden)
+    AND NOT EXISTS (SELECT 1 FROM driver_skipped_orders skipped
+      WHERE skipped.order_id = o.id AND skipped.driver_id = $1)
+`;
+
+type OfferCandidate = Pick<DriverOffer,
+  'id' | 'pickup' | 'destination' | 'offeredPrice' | 'status' |
+  'createdAt' | 'replayed' | 'distanceKm'>;
+
+/** Finds candidates within the smallest 2 km radius that can fill the feed. */
+export async function listOfferCandidates(
+  pool: Pool,
+  driverId: string,
+  driverZone: string,
+): Promise<OfferCandidate[]> {
+  const {rows} = await pool.query<OfferCandidate>(`
+    WITH eligible AS (${eligibleOffers}), nearest AS (
+      SELECT distance_km FROM eligible ORDER BY distance_km LIMIT $3
+    )
+    SELECT o.id, o.pickup, o.destination, o.offered_price AS "offeredPrice",
+      o.status, o.created_at AS "createdAt", o.replayed,
+      e.distance_km AS "distanceKm"
+    FROM eligible e JOIN orders o ON o.id = e.id
+    WHERE e.distance_km <= (
+      SELECT 2 * GREATEST(1, ceil(max(distance_km) / 2)) FROM nearest
+    )
+  `, [driverId, driverZone, offerLimit]);
+  return rows;
+}
+
+/** Issues up to five offers in rank order after rechecking eligibility. */
 export async function listDriverOffers(
   pool: Pool,
   driverId: string,
   driverZone: string,
+  rankedIds: string[],
 ): Promise<DriverOffer[]> {
   const client = await pool.connect();
   try {
@@ -32,50 +82,30 @@ export async function listDriverOffers(
 
     const {rows} = await client.query<DriverOffer>(
       `
-      WITH eligible AS (
-        SELECT o.id, CASE WHEN pickup.zone_id = $2::text THEN 0
-          ELSE d.distance_km END AS distance_km
-        FROM orders o
-        CROSS JOIN LATERAL (
-          SELECT substring(o.pickup FROM '^Зона ([1-9][0-9]{0,15})$') AS zone_id
-        ) pickup
-        LEFT JOIN pricing.zone_distances d
-          ON pickup.zone_id IS NOT NULL
-          AND d.zone_a = LEAST($2::text COLLATE "C", pickup.zone_id COLLATE "C")
-          AND d.zone_b = GREATEST($2::text COLLATE "C", pickup.zone_id COLLATE "C")
-        WHERE $3::boolean AND o.status = 'open'
-          AND (pickup.zone_id = $2::text OR d.distance_km IS NOT NULL)
-          AND NOT EXISTS (SELECT 1 FROM responses r
-            WHERE r.order_id = o.id AND r.driver_id = $1)
-          AND NOT EXISTS (SELECT 1 FROM driver_order_offers f
-            WHERE f.order_id = o.id AND f.driver_id = $1 AND f.hidden)
-          AND NOT EXISTS (SELECT 1 FROM driver_skipped_orders skipped
-            WHERE skipped.order_id = o.id AND skipped.driver_id = $1)
-      ), radius AS (
-        SELECT 2 * GREATEST(1, ceil(min(distance_km) / 2)) AS km FROM eligible
-      ), nearby AS (
-        SELECT id, distance_km FROM eligible
-        WHERE distance_km <= (SELECT km FROM radius)
+      WITH eligible AS (${eligibleOffers}), selected AS MATERIALIZED (
+        SELECT o.id, e.distance_km, ranked.position
+        FROM unnest($3::uuid[]) WITH ORDINALITY AS ranked(id, position)
+        JOIN eligible e ON e.id = ranked.id
+        JOIN orders o ON o.id = e.id
+        WHERE $5::boolean AND o.status = 'open'
+        ORDER BY ranked.position
+        LIMIT $4
+        FOR KEY SHARE OF o SKIP LOCKED
       ), issued AS (
         INSERT INTO driver_order_offers (driver_id, order_id, distance_km)
-        SELECT $1, new_offer.id, new_offer.distance_km
-        FROM (
-          SELECT o.id, n.distance_km
-          FROM nearby n JOIN orders o ON o.id = n.id
-          WHERE o.status = 'open' AND NOT EXISTS (
-            SELECT 1 FROM driver_order_offers f
-            WHERE f.driver_id = $1 AND f.order_id = o.id
-          )
-          FOR KEY SHARE OF o SKIP LOCKED
-        ) new_offer
-        ON CONFLICT DO NOTHING
-        RETURNING order_id, offer_id, distance_km
+        SELECT $1, s.id, s.distance_km
+        FROM selected s
+        WHERE NOT EXISTS (
+          SELECT 1 FROM driver_order_offers f
+          WHERE f.driver_id = $1 AND f.order_id = s.id
+        )
+        RETURNING order_id, offer_id
       ), active_offers AS (
-        SELECT order_id, offer_id, distance_km FROM issued
-        UNION ALL
-        SELECT f.order_id, f.offer_id, n.distance_km
-        FROM nearby n JOIN driver_order_offers f ON f.order_id = n.id
-        WHERE f.driver_id = $1 AND NOT f.hidden
+        SELECT s.id AS order_id, COALESCE(i.offer_id, f.offer_id) AS offer_id,
+          s.distance_km, s.position
+        FROM selected s
+        LEFT JOIN issued i ON i.order_id = s.id
+        LEFT JOIN driver_order_offers f ON f.driver_id = $1 AND f.order_id = s.id
       )
       SELECT o.id, o.pickup, o.destination, o.offered_price AS "offeredPrice",
         CASE WHEN o.driver_id = $1 THEN o.final_price END AS "finalPrice",
@@ -97,9 +127,9 @@ export async function listDriverOffers(
          OR (o.status = 'open' AND f.offer_id IS NOT NULL)
       ORDER BY CASE WHEN o.status = 'assigned' AND o.driver_id = $1 THEN 0
                     WHEN r.price IS NULL THEN 1 ELSE 2 END,
-        f.distance_km, o.created_at DESC, o.id
+        f.position, o.created_at DESC, o.id
       `,
-      [driverId, driverZone, shift.rowCount === 1],
+      [driverId, driverZone, rankedIds, offerLimit, shift.rowCount === 1],
     );
     await client.query('COMMIT');
     return rows;

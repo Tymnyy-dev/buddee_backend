@@ -6,6 +6,10 @@ import type {Actor} from './domain/request.js';
 import {authenticate} from './server/auth.js';
 import {startDashboard} from './server/dashboard.js';
 import {handleHttp} from './server/http.js';
+import {
+  publishProtocol, replayPublisherAllowed, startReplayPublisher, startReplayWatcher, watchProtocol,
+} from './server/replay-broadcast.js';
+import {replayProtocol, startReplaySocket} from './server/replay-http.js';
 import {startOrderSocket} from './server/order-socket.js';
 
 const server = createServer((request, response) => {
@@ -17,19 +21,98 @@ const server = createServer((request, response) => {
     response.writeHead(500).end();
   });
 });
-const wss = new WebSocketServer({noServer: true, maxPayload: 8192});
+const driverProtocol = 'buddee.driver.v1';
+const driverTokenPrefix = 'bearer.';
+
+function selectProtocol(protocols: Set<string>) {
+  if (protocols.has(driverProtocol)) return driverProtocol;
+  const first = protocols.values().next().value;
+  return first && !first.startsWith(driverTokenPrefix) ? first : false;
+}
+
+const wss = new WebSocketServer({
+  noServer: true,
+  maxPayload: 8192,
+  handleProtocols: selectProtocol,
+});
 const driveeWss = new WebSocketServer({
   noServer: true,
   maxPayload: 256 * 1024,
   clientTracking: false,
+  handleProtocols: selectProtocol,
+});
+const replayBroadcastWss = new WebSocketServer({
+  noServer: true, maxPayload: 2 * 1024 * 1024, clientTracking: false,
 });
 server.on('upgrade', (request, socket, head) => {
+  const authorization = request.headers.authorization;
+  const originAllowed = driveeOriginAllowed(request);
+  const protocols = request.headers['sec-websocket-protocol']
+    ?.split(',')
+    .map((protocol) => protocol.trim()) ?? [];
+  if (request.url === '/ws/shift' && protocols.length === 1 &&
+      (protocols[0] === watchProtocol || protocols[0] === publishProtocol)) {
+    const publishing = protocols[0] === publishProtocol;
+    const origin = request.headers.origin;
+    const sameHost = origin === `https://${request.headers.host}` ||
+      origin === `http://${request.headers.host}`;
+    const localWeb = origin === 'http://localhost:3000' || origin === 'http://127.0.0.1:3000';
+    const permitted = publishing ? replayPublisherAllowed(request) :
+      origin === undefined || originAllowed || sameHost || localWeb;
+    if (permitted) {
+      replayBroadcastWss.handleUpgrade(request, socket, head,
+        publishing ? startReplayPublisher : startReplayWatcher);
+    } else {
+      socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+    }
+    return;
+  }
+
+  if (request.url === '/ws/shift' && protocols.length === 1 &&
+      protocols[0] === replayProtocol) {
+    if (request.headers.origin === undefined || originAllowed) {
+      driveeWss.handleUpgrade(request, socket, head, startReplaySocket);
+    } else {
+      socket.end(
+        'HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n',
+      );
+    }
+    return;
+  }
+
+  const tokenProtocols = protocols.filter((protocol) =>
+    protocol.startsWith(driverTokenPrefix),
+  );
+  const browserAuth = protocols.includes(driverProtocol) ||
+    tokenProtocols.length > 0;
+  let driver = authenticate(authorization);
+  if (browserAuth && (request.url === '/ws' || request.url === '/ws/shift')) {
+    if (!originAllowed) {
+      socket.end(
+        'HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n',
+      );
+      return;
+    }
+    const token = tokenProtocols[0]?.slice(driverTokenPrefix.length);
+    driver = authorization === undefined &&
+        protocols.length === 2 &&
+        protocols.includes(driverProtocol) &&
+        tokenProtocols.length === 1
+      ? authenticate(`Bearer ${token}`)
+      : undefined;
+    if (!driver) {
+      socket.end(
+        'HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n',
+      );
+      return;
+    }
+  }
+
   if (request.url === '/ws/shift') {
-    const actor = authenticate(request.headers.authorization);
-    if (driveeOriginAllowed(request) ||
-        (request.headers.origin === undefined && actor?.role === 'driver')) {
+    if (originAllowed ||
+        (request.headers.origin === undefined && driver?.role === 'driver')) {
       driveeWss.handleUpgrade(request, socket, head, (ws) =>
-        startAssistantSocket(ws, actor),
+        startAssistantSocket(ws, driver),
       );
     } else {
       socket.end(
@@ -42,11 +125,10 @@ server.on('upgrade', (request, socket, head) => {
     wss.handleUpgrade(request, socket, head, startDashboard);
     return;
   }
-  const authorization = request.headers.authorization;
   const actor: Actor | undefined =
-    authorization === undefined
+    authorization === undefined && !browserAuth
       ? {id: `anonymous:${randomUUID()}`, role: 'passenger'}
-      : authenticate(authorization);
+      : driver;
   if (request.url !== '/ws' || !actor) {
     const status = request.url === '/ws' ? '401 Unauthorized' : '404 Not Found';
     socket.end(

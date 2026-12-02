@@ -57,6 +57,11 @@ for (const entry of configuredActors as unknown[]) {
   credentials.set(key, {id, role});
 }
 
+/** Checks whether a device account is configured. */
+export function configuredDriver(id: string) {
+  return driverIds.has(id);
+}
+
 /** Проверяет токен водителя из конфигурации или подпись токена исторического водителя. */
 export function authenticate(authorization: string | undefined) {
   const token = /^Bearer ([A-Za-z0-9_-]+)$/i.exec(authorization ?? '')?.[1];

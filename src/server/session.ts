@@ -7,7 +7,7 @@ import type {dashboardSnapshot} from './dashboard.js';
 type ServerMessage =
   | {type: 'session.ready'; actor: Actor}
   | {type: 'orders.snapshot'; orders: OrderSnapshot[]}
-  | ({type: 'dashboard.snapshot'} & Awaited<
+  | ({type: 'dashboard.snapshot'; admin?: boolean} & Awaited<
       ReturnType<typeof dashboardSnapshot>
     >)
   | {type: 'dashboard.cleared'}

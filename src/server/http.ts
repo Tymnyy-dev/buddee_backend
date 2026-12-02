@@ -13,6 +13,7 @@ import {
 } from './auth.js';
 import {dashboardSnapshot} from './dashboard.js';
 import {pool} from './database.js';
+import {serveReplay} from './replay-http.js';
 import {refreshSessions} from './session.js';
 
 /** Dispatches an incoming HTTP request to its endpoint. */
@@ -33,6 +34,10 @@ export async function handleHttp(
     return;
   }
   const url = new URL(request.url ?? '/', 'http://localhost');
+  if (url.pathname === '/api/replay') {
+    await serveReplay(request, response, url);
+    return;
+  }
   if (url.pathname === '/api/health' && request.method === 'GET') {
     response
       .writeHead(200, {
@@ -84,11 +89,11 @@ export async function handleHttp(
   const token = /^Bearer ([A-Za-z0-9_-]+)$/i.exec(
     request.headers.authorization ?? '',
   )?.[1];
-  if (!dashboardConfigured) {
+  if (request.method === 'DELETE' && !dashboardConfigured) {
     response.writeHead(503).end();
     return;
   }
-  if (!dashboardAuthorized(token)) {
+  if (request.method === 'DELETE' && !dashboardAuthorized(token)) {
     response.writeHead(401, {'WWW-Authenticate': 'Bearer'}).end();
     return;
   }

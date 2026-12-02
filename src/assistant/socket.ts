@@ -3,6 +3,7 @@ import type {Actor} from '../domain/request.js';
 import type {IncomingMessage} from 'node:http';
 import type {RawData, WebSocket} from 'ws';
 import {send, startSession} from '../server/session.js';
+import {ReplayPublisher, subscribeReplay} from './replay-feed.js';
 import {AssistantContext} from './context.js';
 import type {WireReply} from './context.js';
 import {callLlmTool, listLlmTools} from './llm-tools.js';
@@ -59,11 +60,24 @@ const audioCommands = new Set(['audio_start', 'audio_end', 'audio_cancel']);
 /** Attaches the Drivee assistant protocol to an upgraded connection. */
 export function startAssistantSocket(ws: WebSocket, actor?: Actor) {
   const context = new AssistantContext();
+  const replay = new ReplayPublisher();
+  let unsubscribeReplay: (() => void) | undefined;
+  ws.once('close', () => {
+    unsubscribeReplay?.();
+    replay.close();
+  });
   let audioErrorSent = false;
   const disconnected = new AbortController();
   ws.once('close', () => disconnected.abort());
   const utteranceIds = new Set<string>();
   const controlResults = new Map<string, WireReply>();
+  let lastBuddeeOrdersRequest: Record<string, unknown> | undefined;
+  async function refillBuddeeOrders(ts: string) {
+    if (!lastBuddeeOrdersRequest) return;
+    const payload = await readBuddeeOrders(actor, lastBuddeeOrdersRequest);
+    send(ws, {type: 'buddee_orders', ts, payload});
+  }
+
   startSession(ws, undefined, async (raw: RawData, binary: boolean) => {
     let eventId: string | undefined;
     try {
@@ -90,21 +104,42 @@ export function startAssistantSocket(ws: WebSocket, actor?: Actor) {
         throw new InvalidInput('Ожидается тип команды');
       }
       const ts = timestamp(data.ts);
-      if (data.type === 'buddee_accept' || data.type === 'buddee_hide') {
+      if (data.type === 'replay_subscribe') {
+        if (disconnected.signal.aborted) return;
+        if (actor?.role !== 'driver' || actor.historical) {
+          throw new InvalidInput('Требуется аккаунт устройства');
+        }
+        unsubscribeReplay?.();
+        unsubscribeReplay = subscribeReplay(actor.id, snapshot => {
+          send(ws, {type: 'replay_state', payload: {snapshot}});
+        });
+        return;
+      }
+      if (data.type === 'replay_start' || data.type === 'replay_feed' ||
+          data.type === 'replay_end') {
+        if (disconnected.signal.aborted) return;
+        const payload = await replay.handle(actor, data.type, ts, record(data.payload));
+        send(ws, {type: data.type, reply_to_event_id: eventId, ts, payload});
+        return;
+      }
+      if (data.type === 'buddee_accept' || data.type === 'buddee_hide' ||
+          data.type === 'buddee_hide_many') {
         const command = record(data.payload);
         const payload = data.type === 'buddee_accept'
           ? await acceptBuddeeOffer(actor, command, eventId)
-          : await hideBuddeeOffer(actor, command);
+          : data.type === 'buddee_hide'
+            ? await hideBuddeeOffer(actor, command)
+            : await hideBuddeeOffers(actor, command);
         send(ws, {type: data.type, reply_to_event_id: eventId, ts, payload});
-        return;
-      }
-      if (data.type === 'buddee_hide_many') {
-        const payload = await hideBuddeeOffers(actor, record(data.payload));
-        send(ws, {type: data.type, reply_to_event_id: eventId, ts, payload});
+        if (data.type !== 'buddee_accept' && payload.status === 'ok') {
+          await refillBuddeeOrders(ts);
+        }
         return;
       }
       if (data.type === 'buddee_orders') {
-        const payload = await readBuddeeOrders(actor, record(data.payload));
+        const command = record(data.payload);
+        const payload = await readBuddeeOrders(actor, command);
+        if (payload.status === 'ok') lastBuddeeOrdersRequest = command;
         send(ws, {type: 'buddee_orders', reply_to_event_id: eventId, ts, payload});
         return;
       }

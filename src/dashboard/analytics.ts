@@ -328,7 +328,7 @@ function positionPopup() {
 
 async function loadStats() {
   statsRequest?.abort();
-  if (panel.hidden || popup.hidden || !token || !source) {
+  if (panel.hidden || popup.hidden || token === undefined || !source) {
     return;
   }
   routeTitle.textContent = target
