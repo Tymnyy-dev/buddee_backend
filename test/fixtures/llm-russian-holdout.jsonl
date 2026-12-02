@@ -1,0 +1,30 @@
+{"id":"ho-001","text":"Подскажи, в какие районы стоит рулить прямо сейчас","expect":{"name":"get_best_demand_zones","arguments":{}}}
+{"id":"ho-002","text":"Где в ближайший час народ начнёт вызывать такси?","expect":{"name":"get_demand_forecast","arguments":{}}}
+{"id":"ho-003","text":"Много ли вызовов в районе 31?","expect":{"name":"get_area_demand","arguments":{"zone_id":31}}}
+{"id":"ho-004","text":"Какой из районов 6 и 15 горячее?","expect":{"name":"compare_areas","arguments":{"zone_a_id":6,"zone_b_id":15}}}
+{"id":"ho-005","text":"Спрос пойдёт вверх или вниз?","expect":{"name":"get_demand_trend","arguments":{}}}
+{"id":"ho-006","text":"Какие районы сейчас вымерли?","expect":{"name":"get_low_demand_zones","arguments":{}}}
+{"id":"ho-007","text":"Когда ждать наплыва заказов в ближайшие сутки?","expect":{"name":"get_next_demand_peak","arguments":{}}}
+{"id":"ho-008","text":"Какую ставку мне выставить за этот заказ?","expect":{"name":"get_recommended_price","arguments":{}}}
+{"id":"ho-009","text":"Ниже какой суммы мне невыгодно брать поездку?","expect":{"name":"get_minimum_price","arguments":{}}}
+{"id":"ho-010","text":"Сколько я чистыми получу с этого заказа?","expect":{"name":"calculate_trip_profit","arguments":{}}}
+{"id":"ho-011","text":"Сколько рублей за километр платит пассажир?","expect":{"name":"get_price_per_km","arguments":{}}}
+{"id":"ho-012","text":"Сколько мне сегодня накапало?","expect":{"name":"get_today_income","arguments":{}}}
+{"id":"ho-013","text":"Не показывай мне поездки дешевле 350","expect":{"name":"set_minimum_order_price","arguments":{"price_rub":350}}}
+{"id":"ho-014","text":"Подачу давай не дальше полутора километров","expect":{"name":"set_max_pickup_distance","arguments":{}}}
+{"id":"ho-015","text":"Мне нужно выручать тысячу рублей в час","expect":{"name":"set_target_hourly_income","arguments":{"income_rub":1000}}}
+{"id":"ho-016","text":"Выкинь из подборки зону 40","expect":{"name":"exclude_area","arguments":{"zone_id":40}}}
+{"id":"ho-017","text":"Верни зону 40 обратно","expect":{"name":"include_area","arguments":{"zone_id":40}}}
+{"id":"ho-018","text":"Обнули все мои настройки заказов","expect":{"name":"reset_filters","arguments":{}}}
+{"id":"ho-019","text":"Что у меня сейчас выставлено в фильтрах?","expect":{"name":"get_filters","arguments":{}}}
+{"id":"ho-020","text":"Выхожу на линию","expect":{"name":"start_shift","arguments":{}}}
+{"id":"ho-021","text":"Всё, на сегодня хватит, закрываю смену","expect":{"name":"end_shift","arguments":{}}}
+{"id":"ho-022","text":"Покажи на карте, где сейчас жарко","expect":{"name":"show_demand_heatmap","arguments":{}}}
+{"id":"ho-023","text":"Как мой доход сегодня против вчерашнего?","expect":{"name":"compare_driver_performance","arguments":{}}}
+{"id":"ho-024","text":"Какова средняя сумма моих заказов сегодня?","expect":{"name":"get_average_order_price","arguments":{}}}
+{"id":"ho-025","text":"Когда лучше всего выходить на смену завтра?","expect":{"name":"get_best_shift_time","arguments":{}}}
+{"id":"ho-026","text":"Стоит ли мне уже ехать домой?","expect":{"name":"get_shift_end_recommendation","arguments":{}}}
+{"id":"ho-027","text":"Подскажи, куда переехать из зоны 9","expect":{"name":"get_relocation_recommendation","arguments":{"from_zone_id":9}}}
+{"id":"ho-028","text":"Какая длина поездки приносит больше всего денег?","expect":{"name":"get_optimal_trip_distance","arguments":{}}}
+{"id":"ho-029","text":"Какие типы заказов самые доходные?","expect":{"name":"get_best_order_types","arguments":{}}}
+{"id":"ho-030","text":"Где обычно оседают пассажиры после поездки?","expect":{"name":"get_popular_destinations","arguments":{}}}
