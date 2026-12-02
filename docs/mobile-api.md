@@ -75,14 +75,26 @@ HTTP 200 возвращает объект с `orderId`, `status`, `algorithmVer
 | `notification` | `order_id`, `pickup_m`, `price` (целые рубли или `null`), `ttl_s` (целое 1–3600), `order` (объект с деталями или `null` для поиска в ленте). Требуется `shift_start`. | Ноль или несколько `assistant_message` и `orders_skipped` |
 | `notification_expired` | `order_id`. Требуется `shift_start`. | При успехе сообщений нет |
 | `driver_state_changed` | `filters`, `passenger_in_car` (boolean). Требуется `shift_start`. | При успехе сообщений нет |
-| `driver_utterance` | `text` (непустая строка до 500 символов), необязательное `time_zone` (строка часового пояса для языкового режима). В обычном режиме требуется `shift_start`. | `assistant_message`, при необходимости `state_sync` или `orders_skipped`. При вызове инструмента в языковом режиме также `llm_tool_result` и `llm_selected_tool`. Повторный `event_id` может остаться без ответа. |
+| `driver_utterance` | `text` (непустая строка до 500 символов), необязательное `time_zone` (строка часового пояса для языкового режима). В обычном режиме требуется `shift_start`. | `assistant_message`, при необходимости `state_sync` или `orders_skipped`. При вызове инструмента в языковом режиме также `llm_tool_result` и `llm_selected_tool`. Текст итогового `assistant_message` совпадает с `llm_tool_result.payload.message`. Повторный `event_id` может остаться без ответа. |
 | `buddee_orders` | `driver_zone` (положительное безопасное целое), токен водителя | `buddee_orders` с `payload: {status, orders}` при `status: "ok"` или с `payload: {status: "unauthorized"}` |
 | `buddee_accept` | `order_id` (UUID), необязательные `offer_id` (UUID) и `price` (целые рубли от 1 до 2 147 483 647). При отсутствии `price` берётся цена пассажира. Требуются токен обычного водителя, активная смена и текущее предложение для нового отклика. | `buddee_accept` с `payload: {status}`, например `ok`, `invalid_order`, `unauthorized` или `order_unavailable` |
 | `buddee_hide` | `order_id` (UUID), необязательное `offer_id` (UUID), токен обычного водителя | `buddee_hide` с `payload: {status}` (`ok`, `invalid_order`, `order_unavailable` или `unauthorized`) |
 | `buddee_hide_many` | `offers` (от 1 до 1000 объектов с обязательными `order_id` и `offer_id` формата UUID), токен обычного водителя | `buddee_hide_many` с `payload: {status}` (`ok`, `invalid_order` или `unauthorized`) |
 | `llm_tools_list` | Полей нет, `payload` можно опустить | `llm_tools` с `payload: {tools}`. Каждый элемент содержит `name`, `description` и JSON Schema `parameters` с допустимыми и обязательными аргументами. |
-| `llm_tool_call` | `name` (имя инструмента до 64 символов), `arguments` (объект по его схеме, `{}` для вызова без аргументов). Требования к токену и состоянию смены зависят от инструмента. | `llm_tool_result` с `payload: {name, status, data, message?}`. Форма `data` зависит от инструмента, при отсутствии данных возвращается `null`. Управляющая команда может дополнительно вернуть `state_sync`. |
+| `llm_tool_call` | `name` (имя инструмента до 64 символов), `arguments` (объект по его схеме, `{}` для вызова без аргументов). Требования к токену и состоянию смены зависят от инструмента. | `llm_tool_result` с `payload: {name, status, data, message}`. Форма `data` зависит от инструмента, при отсутствии данных возвращается `null`. Обязательное поле `message` содержит краткий итог на русском. Управляющая команда может дополнительно вернуть `state_sync`. |
 | `audio_start`, `audio_end`, `audio_cancel` | Полей нет, `payload` можно опустить | `error` с `payload.code: "audio_unsupported"`. После отправки ошибки некоторые последующие аудиособытия пропускаются. |
+
+Пример `payload` успешного ответа на `start_shift`.
+
+```json
+{"name":"start_shift","status":"ok","data":{"active":true},"message":"Смена начата."}
+```
+
+Пример ответа при отсутствии данных для прогноза.
+
+```json
+{"name":"get_demand_forecast","status":"insufficient_data","data":null,"message":"Для ответа пока недостаточно данных."}
+```
 
 ### Структуры сообщений помощника
 

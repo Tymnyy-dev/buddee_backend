@@ -251,105 +251,12 @@ function promptFor(
   ].join('\n');
 }
 
-const STATUSES: Record<string, string> = {
-  insufficient_data: 'Для ответа пока недостаточно данных.',
-  invalid_arguments: CLARIFICATION,
-  unknown_zone: 'Зона не найдена. Проверьте её номер.',
-  order_unavailable: 'Этот заказ недоступен. Укажите номер доступного заказа.',
-  order_ambiguous: 'Уточните номер заказа.',
-  shift_required: 'Сначала начните смену или задайте контекст заказа.',
-  unauthorized: 'Для этого запроса нужен авторизованный водитель.',
-  forbidden: 'Для этого водителя действие недоступно.',
-  driver_busy: 'Сначала завершите назначенный заказ.',
-};
-const METRICS: Record<string, string> = {
-  gross_earnings_rub: 'Выручка',
-  average_order_price_rub: 'Средний чек',
-  recommended_price_rub: 'Рекомендуемая цена',
-  market_price_rub: 'Рыночная цена',
-  minimum_target_price_rub: 'Минимальная целевая цена',
-  net_income_rub: 'Чистый доход',
-  net_hourly_income_rub: 'Чистый доход в час',
-  gross_income_per_hour_rub: 'Выручка в час',
-  remaining_rub: 'До цели осталось',
-  pickup_cost_rub: 'Стоимость подачи',
-  estimated_cost_rub: 'Расходы на переезд',
-};
-const currency = new Intl.NumberFormat('ru-RU', {
-  style: 'currency',
-  currency: 'RUB',
-});
-
-/** Converts a tool reply into text suitable for the driver. */
-export function answerFromResult(frame: WireReply | undefined) {
+/** Reads the text shared by the tool result and the driver reply. */
+export function answerFromResult(frame: WireReply | undefined): string {
   const payload = frame?.payload;
-  if (!isObject(payload)) {
-    return CLARIFICATION;
-  }
-  if (typeof payload.message === 'string') {
-    return payload.message;
-  }
-  if (payload.status !== 'ok') {
-    return STATUSES[String(payload.status)] ?? CLARIFICATION;
-  }
-  if (!isObject(payload.data)) {
-    return 'Функция выполнена.';
-  }
-  const data = payload.data;
-  if (typeof data.active === 'boolean') {
-    return data.active ? 'Смена начата.' : 'Смена завершена.';
-  }
-  const values = Object.entries(METRICS).flatMap(([key, label]) =>
-    typeof data[key] === 'number'
-      ? [label + ' — ' + currency.format(data[key])]
-      : [],
-  );
-  if (values.length) {
-    return values.slice(0, 3).join('. ') + '.';
-  }
-  if (isObject(data.filters)) {
-    return 'Фильтры обновлены.';
-  }
-  if (typeof data.target_hourly_income_rub === 'number') {
-    return (
-      'Целевой доход в час — ' +
-      currency.format(data.target_hourly_income_rub) +
-      '.'
-    );
-  }
-  if (typeof data.estimated_minutes === 'number') {
-    return `Примерное время в пути — ${data.estimated_minutes} мин.`;
-  }
-  if (typeof data.winner_zone_id === 'number') {
-    return `Выше спрос в зоне ${data.winner_zone_id}.`;
-  }
-  if (data.tie === true) {
-    return 'Прогноз спроса в зонах одинаковый.';
-  }
-  const zones = Array.isArray(data.zones)
-    ? data.zones.filter(isObject)
-    : isObject(data.zone)
-      ? [data.zone]
-      : Array.isArray(data.destinations)
-        ? data.destinations.filter(isObject)
-        : [];
-  if (zones.length) {
-    const names = zones.slice(0, 5).map((zone) => {
-      const count = zone.expected_orders ?? zone.expected_dropoffs;
-      return typeof count === 'number'
-        ? `${zone.zone_id} (≈ ${Math.round(count * 10) / 10})`
-        : String(zone.zone_id);
-    });
-    return 'Зоны по прогнозу: ' + names.join(', ') + '.';
-  }
-  if (typeof data.starts_at === 'string') {
-    return (
-      'Начало интервала по часам симулятора — ' +
-      data.starts_at.replace('T', ' ').slice(0, 16) +
-      '.'
-    );
-  }
-  return 'Функция выполнена. Подробности есть в результате.';
+  return isObject(payload) && typeof payload.message === 'string'
+    ? payload.message
+    : CLARIFICATION;
 }
 
 /** Creates an assistant command handler with injectable inference. */

@@ -29,6 +29,7 @@ import {
   locationTools,
 } from './location-planning.js';
 import type {LocationTool} from './location-planning.js';
+import {formatLlmToolMessage} from './llm-tool-messages.js';
 import {readOrderStrategy} from './strategy.js';
 import {
   readDriverPerformance,
@@ -289,7 +290,7 @@ const tools = {
   ),
 };
 
-type ToolName = keyof typeof tools;
+export type ToolName = keyof typeof tools;
 type OrderTool = keyof typeof orderTools;
 type DemandTool = Exclude<
   ToolName,
@@ -305,7 +306,7 @@ function isOrderTool(name: ToolName): name is OrderTool {
   return Object.hasOwn(orderTools, name);
 }
 
-type ToolStatus =
+export type ToolStatus =
   | 'ok'
   | 'invalid_arguments'
   | 'unknown_tool'
@@ -346,7 +347,7 @@ function toolResult(
         name,
         status,
         data: data ?? null,
-        ...(message ? {message} : {}),
+        message: message ?? formatLlmToolMessage(name, status, data),
       },
     },
   ];

@@ -240,7 +240,11 @@ export async function callControlTool(
     }
   }
   const data = {filters: context.filters};
-  return result('ok', data, {type: 'state_sync', payload: data});
+  const message =
+    name === 'exclude_area'
+      ? `Зона ${args.zone_id} исключена из фильтра заказов.`
+      : undefined;
+  return result('ok', data, {type: 'state_sync', payload: data}, message);
 }
 
 /** Identifies commands whose successful replies are cached for retries. */

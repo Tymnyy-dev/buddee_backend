@@ -84,6 +84,13 @@ test('Russian language lookup and validated execution', { skip: !process.env.DAT
   modelOutput = '{"name":"set_minimum_order_price"}'
   const cleaned = await infer(context, undefined, { text: 'Пожалуйста, не показывай мне заказы дешевле 300 рублей' }, ts, signal)
   assert.equal(cleaned[0].payload.status, 'ok')
+  const { callLlmTool } = await import('../dist/assistant/llm-tools.js')
+  const [direct] = await callLlmTool(context, undefined, {
+    name: 'set_minimum_order_price', arguments: { price_rub: 300 }
+  }, ts)
+  assert.match(direct.payload.message, /Минимальная цена заказа — 300 ₽/i)
+  assert.equal(cleaned[0].payload.message, direct.payload.message)
+  assert.equal(cleaned.find(frame => frame.type === 'assistant_message').payload.text, direct.payload.message)
   assert.equal(context.filters.min_price, 300)
 
   modelOutput = [{ name: 'end_shift', arguments: {} }, { name: 'start_shift', arguments: {} }]

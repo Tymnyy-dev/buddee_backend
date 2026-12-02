@@ -140,12 +140,18 @@ test('Drivee exposes 56 tools on its WebSocket', { skip: !databaseUrl, timeout: 
       const [reply, event] = await frames
       assert.equal(reply.type, 'llm_tool_result')
       assert.equal(reply.payload.name, name)
+      assert.equal(typeof reply.payload.message, 'string')
+      assert.ok(reply.payload.message.trim())
+      assert.doesNotMatch(reply.payload.message, /\b(?:undefined|NaN)\b/)
       return { id, result: reply.payload, event }
     }
     return { send, request, callWithEvent, call: async (name, args = {}, at) => {
       const reply = await request('llm_tool_call', { name, arguments: args }, at)
       assert.equal(reply.type, 'llm_tool_result')
       assert.equal(reply.payload.name, name)
+      assert.equal(typeof reply.payload.message, 'string')
+      assert.ok(reply.payload.message.trim())
+      assert.doesNotMatch(reply.payload.message, /\b(?:undefined|NaN)\b/)
       return reply.payload
     } }
 
@@ -171,7 +177,9 @@ test('Drivee exposes 56 tools on its WebSocket', { skip: !databaseUrl, timeout: 
   const hotspots = await guest.call('get_nearby_hotspots', { zone_id: 3 })
   assert.equal(hotspots.status, 'ok')
   assert.deepEqual(hotspots.data.zones.map(zone => [zone.zone_id, zone.distance_km]), [[5, 4]])
-  assert.deepEqual((await guest.call('get_nearby_hotspots', { zone_id: 3, radius_km: 3 })).data.zones, [])
+  const emptyHotspots = await guest.call('get_nearby_hotspots', { zone_id: 3, radius_km: 3 })
+  assert.deepEqual(emptyHotspots.data.zones, [])
+  assert.match(emptyHotspots.message, /нет зон с высоким прогнозом спроса/)
   assert.equal((await guest.call('get_nearby_hotspots', { zone_id: 123 })).status, 'unknown_zone')
   const trend = await guest.call('get_demand_trend')
   assert.equal(trend.data.trend, 'falling')
@@ -253,8 +261,12 @@ test('Drivee exposes 56 tools on its WebSocket', { skip: !databaseUrl, timeout: 
   assert.deepEqual(workingDays.data.days.map(day => day.weekday), [6, 7, 1, 2, 3, 4, 5])
   assert.equal(workingDays.data.days[0].observation_days, 3)
   assert.equal((await guest.call('get_destination_score', { zone_id: 3, arrival_in_minutes: 30 })).data.zone.expected_orders, 20)
-  assert.equal((await guest.call('compare_areas', { zone_a_id: 3, zone_b_id: 5 })).data.winner_zone_id, 5)
-  assert.equal((await guest.call('compare_areas', { zone_a_id: 5, zone_b_id: 5 })).status, 'invalid_arguments')
+  const comparison = await guest.call('compare_areas', { zone_a_id: 3, zone_b_id: 5 })
+  assert.equal(comparison.data.winner_zone_id, 5)
+  assert.equal(comparison.message, 'Выше спрос в зоне 5.')
+  const invalidComparison = await guest.call('compare_areas', { zone_a_id: 5, zone_b_id: 5 })
+  assert.equal(invalidComparison.status, 'invalid_arguments')
+  assert.equal(invalidComparison.message, 'Для сравнения нужны две разные зоны')
   assert.equal((await guest.call('evaluate_order')).status, 'shift_required')
 
   const driver = await connect(token)
@@ -302,6 +314,7 @@ test('Drivee exposes 56 tools on its WebSocket', { skip: !databaseUrl, timeout: 
   const emptySession = await connect(emptyDriver.token)
   const emptyAverage = await emptySession.call('get_average_order_price', { time_zone: 'UTC' })
   assert.equal(emptyAverage.data.average_order_price_rub, null)
+  assert.match(emptyAverage.message, /нет завершённых заказов/)
   assert.equal(emptyAverage.data.completed_orders, 0)
   assert.equal(emptyAverage.data.potentially_incomplete, false)
 
@@ -338,7 +351,9 @@ test('Drivee exposes 56 tools on its WebSocket', { skip: !databaseUrl, timeout: 
   const order = { order_id: 1, pickup_m: 0, to_zone: 5, trip_distance_m: 8000, trip_duration_s: 1200, passenger_price: 400 }
   await driver.request('feed_update', { orders: [order, { ...order, order_id: 2 }] })
   assert.equal((await driver.call('evaluate_order')).status, 'order_ambiguous')
-  assert.equal((await driver.call('get_recommended_price', { order_id: 1 })).data.recommended_price_rub, 500)
+  const recommendedPrice = await driver.call('get_recommended_price', { order_id: 1 })
+  assert.equal(recommendedPrice.data.recommended_price_rub, 500)
+  assert.match(recommendedPrice.message, /Рекомендуемая цена — 500 ₽/)
   assert.equal((await driver.call('evaluate_order', { order_id: 1 })).data.net_income_rub, 280)
   assert.equal((await driver.call('evaluate_order', { order_id: 3 })).status, 'order_unavailable')
   await driver.request('feed_update', { orders: [order] })
@@ -372,6 +387,7 @@ test('Drivee exposes 56 tools on its WebSocket', { skip: !databaseUrl, timeout: 
   assert.equal(distanceFilter.event.payload.filters.max_pickup_m, 2000)
   const excluded = await driver.callWithEvent('exclude_area', { zone_id: 5 })
   assert.deepEqual(excluded.event.payload.filters.excluded_zones, [5])
+  assert.equal(excluded.result.message, 'Зона 5 исключена из фильтра заказов.')
   assert.deepEqual((await driver.callWithEvent('exclude_area', { zone_id: 5 })).result.data.filters.excluded_zones, [5])
   assert.equal((await driver.callWithEvent('show_profitable_zones')).event.payload.zones.length, 0)
   const target = await driver.callWithEvent('set_target_hourly_income', { income_rub: 800 })
@@ -454,7 +470,9 @@ test('Drivee exposes 56 tools on its WebSocket', { skip: !databaseUrl, timeout: 
     panelRequest('call', { driver_id: driverId, ts, payload: { name, arguments: args } })
   const catalog = await panelRequest('list')
   assert.deepEqual(catalog.frames[0].payload.tools, list.payload.tools)
-  assert.equal((await panelCall('get_best_demand_zones', {}, null)).frames[0].payload.status, 'ok')
+  const panelDemand = await panelCall('get_best_demand_zones', {}, null)
+  assert.equal(panelDemand.frames[0].payload.status, 'ok')
+  assert.equal(panelDemand.frames[0].payload.message, (await guest.call('get_best_demand_zones')).message)
   assert.equal((await panelCall('show_demand_heatmap')).frames[1].type, 'map_display')
   const arbitraryDriver = 'test id not registered in APP_ACTORS'
   const contextApplied = await panelRequest('context', {
