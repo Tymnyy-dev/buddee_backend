@@ -6,7 +6,14 @@ import {AssistantContext} from './context.js';
 import type {WireReply} from './context.js';
 import {callLlmTool, listLlmTools} from './llm-tools.js';
 import {isControlMutation} from './control.js';
-import {InvalidInput, record} from './input.js';
+import {DriverNotSelected, InvalidInput, record} from './input.js';
+import {replayRunning} from '../server/replay-broadcast.js';
+import {
+  answerReplayOffer,
+  endReplayShift,
+  requireSelectedReplayDriver,
+  startReplayShift,
+} from './replay-shift.js';
 import {
   acceptBuddeeOffer,
   hideBuddeeOffer,
@@ -48,6 +55,11 @@ const handlers = new Map<string, Handler>([
   ['notification_expired', notificationExpired],
   ['driver_state_changed', driverStateChanged],
 ]);
+/** Commands a historical driver may send only while the simulator selected them. */
+const selectedDriverCommands = new Set([
+  'driver_utterance', 'llm_tool_call', 'audio_end', 'buddee_accept',
+  'buddee_hide', 'buddee_hide_many', 'replay_shift_start', 'replay_shift_end',
+]);
 const audioCommands = new Set(['audio_start', 'audio_end', 'audio_cancel']);
 
 function audioPayload(value: unknown) {
@@ -73,7 +85,9 @@ export function failureReply(
     type: 'error',
     reply_to_event_id: eventId,
     payload: {
-      code: invalid ? 'invalid_message' : 'internal_error',
+      code: error instanceof DriverNotSelected
+        ? 'driver_not_selected'
+        : invalid ? 'invalid_message' : 'internal_error',
       message:
         error instanceof InvalidInput || error instanceof InvalidPricingInput
           ? error.message
@@ -171,6 +185,12 @@ export class DriverSession {
     const {context, actor} = this;
     if (!languageEnabled) {
       if (!context.active) {
+        if (actor?.historical) {
+          // До начала смены водитель может говорить с помощником.
+          return [context.message(
+            'Смена ещё не начата. Нажмите «Начать смену», чтобы работать с лентой заказов.',
+          )];
+        }
         throw new InvalidInput('Сначала отправьте shift_start');
       }
       if (context.commandIds.has(eventId)) {
@@ -300,6 +320,32 @@ export class DriverSession {
   ) {
     const {actor, context} = this;
     const type = data.type as string;
+    if (actor?.historical) {
+      if (selectedDriverCommands.has(type)) requireSelectedReplayDriver(actor);
+      // Смена идёт, пока симулятор проигрывает её, а не пока открыто соединение.
+      const running = replayRunning(actor.id);
+      if (running && !context.active) context.active = true;
+      if (!running && context.active) context.reset();
+    }
+    if (type === 'replay_shift_start' || type === 'replay_shift_end') {
+      if (!actor?.historical) {
+        throw new InvalidInput('Доступно только историческим водителям');
+      }
+      const payload = data.payload === undefined ? {} : record(data.payload);
+      const status = type === 'replay_shift_start'
+        ? await startReplayShift(actor, payload.selection_id)
+        : await endReplayShift(actor);
+      const active = status === 'ok' && type === 'replay_shift_start';
+      if (status === 'ok') {
+        context.reset();
+        context.active = active;
+      }
+      this.emit({
+        type, reply_to_event_id: eventId, ts,
+        payload: {status, shift_active: active},
+      });
+      return;
+    }
     if (type === 'replay_subscribe') {
       if (this.closed) return;
       if (actor?.role !== 'driver' || actor.historical) {
@@ -326,6 +372,14 @@ export class DriverSession {
     if (type === 'buddee_accept' || type === 'buddee_hide' ||
         type === 'buddee_hide_many') {
       const command = record(data.payload);
+      if (actor?.historical) {
+        const decision = type === 'buddee_accept' ? 'accept' : 'decline';
+        const payload = type === 'buddee_hide_many'
+          ? {status: 'unauthorized'}
+          : answerReplayOffer(actor, decision, command);
+        this.emit({type, reply_to_event_id: eventId, ts, payload});
+        return;
+      }
       const payload = type === 'buddee_accept'
         ? await acceptBuddeeOffer(actor, command, eventId)
         : type === 'buddee_hide'

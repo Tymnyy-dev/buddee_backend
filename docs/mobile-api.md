@@ -6,7 +6,8 @@
 | --- | --- | --- | --- |
 | `/api/health` | GET | Нет | HTTP 200, JSON `{"status":"ok"}` |
 | `/api/replay` | GET | Без авторизации. [Параметры каталога и запуска](#общедоступный-каталог-и-воспроизведение). | HTTP 200 с JSON-каталогом или потоком NDJSON. |
-| `/api/replay` | POST | Без авторизации. JSON со строковым `selectionId`. | HTTP 202 с ID прогона или 409, если прогон уже активен. |
+| `/api/replay` | POST | `Authorization: Bearer <SERVICE_TOKEN>`. JSON со строковым `selectionId`. | HTTP 202 с ID прогона, 401 без токена или 409, если прогон уже активен. |
+| `/api/replay` | DELETE | `Authorization: Bearer <SERVICE_TOKEN>`. | HTTP 204 после остановки симулятора, 401 без токена. |
 | `/api/pricing/recommendation` | POST | Обязательные заголовки `Authorization: Bearer <token>` и `Content-Type: application/json`. Обязательное тело JSON с `orderId` и `createdAt`, остальные поля описаны [ниже](#рекомендация-цены). | HTTP 200, JSON с расчётом, либо [ошибка HTTP](#ответ-рекомендации) |
 | `/ws` | GET с WebSocket Upgrade | Для водителя требуется Bearer-токен в заголовке `Authorization` или в [подпротоколах браузера](#авторизация-в-браузере). Пассажир подключается без токена. | HTTP 101 и текстовые JSON-сообщения [протокола заказов](#заказы-и-смена-водителя). При недействительном токене HTTP 401 с пустым телом. Для браузерной авторизации с запрещённым `Origin` HTTP 403. |
 | `/ws/shift` | GET с WebSocket Upgrade | Для нативного подключения помощника без `Origin` обязателен Bearer-токен водителя. [Подпротокол воспроизведения](#полная-хронология-смены-по-websocket) доступен без токена. Для подключения с `Origin` он должен быть в списке `DRIVEE_ALLOWED_ORIGINS`. Команды с правами водителя требуют Bearer-токен, в том числе при разрешённом `Origin`. | HTTP 101 и текстовые JSON-сообщения [протокола помощника](#помощник-водителя). При запрещённом `Origin` или отсутствии Bearer на нативном подключении HTTP 403. При недействительных данных браузерной авторизации с разрешённым `Origin` HTTP 401. Тело ошибки пустое. |
@@ -150,6 +151,17 @@ HTTP 200 возвращает объект с `orderId`, `status`, `algorithmVer
 - **Аудио.** Бинарные кадры не содержат `driver_id` и относятся к водителю последнего `audio_start` на соединении. Одновременно идёт одна запись на соединение: новый `audio_start` другого водителя прерывает предыдущую запись.
 - **Токен водителя.** На обычном соединении `driver_id` можно не указывать. Если он указан и не совпадает с водителем токена, сервер отвечает `invalid_message`.
 
+**Смена исторического водителя.** Для `driver_id` вида `replay-driver-N` смена — это прогон в симуляторе. Команды ниже принимаются только для водителя, которого симулятор выбрал (`broadcast_state.prepared.driverId` или идущий прогон, где `N` — ID водителя симулятора). Для другого водителя сервер отвечает `error` с `payload.code: "driver_not_selected"`. Это относится к `driver_utterance`, `llm_tool_call`, `audio_end`, `buddee_accept`, `buddee_hide`, `buddee_hide_many`, `replay_shift_start` и `replay_shift_end`.
+
+| Команда | Параметры | Ответ |
+| --- | --- | --- |
+| `replay_shift_start` | Необязательное `selection_id` (должен совпадать с `broadcast_state.prepared.id`). Если прогон уже идёт, он останавливается и запускается с начала. | `replay_shift_start` с `payload: {status, shift_active}`. `status`: `ok`, `no_selection`, `busy` (выбор изменился или запуск уже идёт), `unavailable` (симулятор не ответил). |
+| `replay_shift_end` | Пустой объект. Ждёт остановки симулятора. Повтор безопасен. | `replay_shift_end` с `payload: {status, shift_active: false}`. |
+| `buddee_accept` | `order_id` (ID заказа из ленты прогона), необязательная `price` (целые рубли). | `buddee_accept` с `payload.status`: `ok`, `invalid_order`, `shift_inactive`, `order_unavailable` (заказа нет в последнем снимке ленты), `already_decided`. |
+| `buddee_hide` | `order_id`. | Как у `buddee_accept`: отклонение заказа. |
+
+`driver_utterance` для исторического водителя работает до начала смены. Без языкового режима (`LLM_ENABLED=0`) помощник отвечает, что смена не начата. Инструменты `start_shift` и `end_shift` запускают и останавливают прогон так же, как `replay_shift_start` и `replay_shift_end`. Ответы водителя на заказы попадают в `broadcast_state.decisions` — объект `order_id → {decision: "accept"|"decline", price?}` для текущего прогона.
+
 Токен даёт доступ ко всему протоколу от имени любого ID, включая отклики на заказы (`buddee_accept`) и смены. Храните его только на серверах и меняйте заменой переменной и перезапуском бэкенда.
 
 Пример:
@@ -285,7 +297,9 @@ HTTP-адаптер `GET /api/replay` выдаёт снимки из той же
 истории по HTTP требуется токен панели. Для очистки и тестов LLM по
 `/dashboard/ws` сначала отправьте `dashboard.auth` с токеном панели.
 
-`POST /api/replay` запускает подготовленную смену без токена. Требуются
+`POST /api/replay` запускает подготовленную смену, `DELETE /api/replay`
+останавливает её. Оба метода требуют сервисный токен в `Authorization`
+(HTTP 401 без него). Для запуска нужны
 `Content-Type: application/json` и строковый `selectionId`, полученный как
 `broadcast_state.prepared.id`. При успехе ответ 202 с `id` прогона,
 при устаревшем выборе или активном прогоне — 409.

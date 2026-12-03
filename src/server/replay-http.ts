@@ -3,7 +3,7 @@ import type {WebSocket} from 'ws';
 import {pipeline} from 'node:stream/promises';
 import {TextDecoder} from 'node:util';
 import {priceReplayEvent, priceReplaySnapshot} from '../orders/replay-pricing.js';
-import {isRecord} from './auth.js';
+import {isRecord, serviceAuthorized} from './auth.js';
 import {reservePreparedReplay} from './replay-broadcast.js';
 import {send, startSession} from './session.js';
 
@@ -133,9 +133,53 @@ export function startReplaySocket(ws: WebSocket) {
   });
 }
 
+/** Result of asking the simulator to play the prepared shift. */
+export interface ReplayStart {
+  status: number;
+  body?: string;
+  contentType?: string;
+}
+
+/** Starts the prepared shift; 409 when the selection changed or a run is active. */
+export async function startPreparedReplay(selectionId: string): Promise<ReplayStart> {
+  const reservation = reservePreparedReplay(selectionId);
+  if (!reservation) return {status: 409};
+  const {selection} = reservation;
+  try {
+    const upstream = await fetch(new URL('/api/run', simulatorOrigin), {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', Authorization: `Bearer ${replayKey}`},
+      body: JSON.stringify({
+        driverId: selection.driverId, shiftId: selection.shiftId, dataset: selection.dataset,
+        speed: selection.speed, selectionId: selection.id, background: true,
+      }),
+      redirect: 'error',
+      signal: AbortSignal.timeout(15000),
+    });
+    return {
+      status: upstream.status,
+      body: await upstream.text(),
+      contentType: upstream.headers.get('Content-Type') ?? 'application/json',
+    };
+  } catch {
+    return {status: 502};
+  } finally {
+    reservation.release();
+  }
+}
+
+/** Starting and stopping the shared run acts for every viewer: require the service token. */
+function serviceRequest(request: IncomingMessage, response: ServerResponse) {
+  if (!serviceAuthorized(request.headers.authorization)) {
+    response.writeHead(401, {'WWW-Authenticate': 'Bearer'}).end();
+    return false;
+  }
+  return true;
+}
+
 async function startSharedReplay(request: IncomingMessage, response: ServerResponse) {
-  if (request.headers['sec-fetch-site'] === 'cross-site' ||
-      request.headers['content-type']?.split(';')[0] !== 'application/json') {
+  if (!serviceRequest(request, response)) return;
+  if (request.headers['content-type']?.split(';')[0] !== 'application/json') {
     response.writeHead(403).end();
     return;
   }
@@ -158,33 +202,15 @@ async function startSharedReplay(request: IncomingMessage, response: ServerRespo
     response.writeHead(400).end();
     return;
   }
-  const reservation = reservePreparedReplay(input.selectionId);
-  if (!reservation) {
-    response.writeHead(409).end();
+  const result = await startPreparedReplay(input.selectionId);
+  if (result.body === undefined) {
+    response.writeHead(result.status).end();
     return;
   }
-  const {selection} = reservation;
-  try {
-    const upstream = await fetch(new URL('/api/run', simulatorOrigin), {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json', Authorization: `Bearer ${replayKey}`},
-      body: JSON.stringify({
-        driverId: selection.driverId, shiftId: selection.shiftId, dataset: selection.dataset,
-        speed: selection.speed, selectionId: selection.id, background: true,
-      }),
-      redirect: 'error',
-      signal: AbortSignal.timeout(15000),
-    });
-    response.writeHead(upstream.status, {
-      'Content-Type': upstream.headers.get('Content-Type') ?? 'application/json',
-      'Cache-Control': 'no-store',
-    }).end(await upstream.text());
-  } catch {
-    if (response.headersSent) response.destroy();
-    else response.writeHead(502).end();
-  } finally {
-    reservation.release();
-  }
+  response.writeHead(result.status, {
+    'Content-Type': result.contentType ?? 'application/json',
+    'Cache-Control': 'no-store',
+  }).end(result.body);
 }
 
 /** Asks the simulator to stop its active replay; failures are logged, never thrown. */
@@ -217,10 +243,7 @@ export async function serveReplay(
     return;
   }
   if (request.method === 'DELETE') {
-    if (request.headers['sec-fetch-site'] === 'cross-site') {
-      response.writeHead(403).end();
-      return;
-    }
+    if (!serviceRequest(request, response)) return;
     response.writeHead(await stopReplay() ? 204 : 502, {'Cache-Control': 'no-store'}).end();
     return;
   }

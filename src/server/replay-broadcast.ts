@@ -18,6 +18,13 @@ interface Run {
   shiftId: string;
   status: Status;
   events: Record<string, unknown>[];
+  decisions: Map<string, ReplayDecision>;
+}
+
+/** The driver's answer to an offer of the shared replay. */
+export interface ReplayDecision {
+  decision: 'accept' | 'decline';
+  price?: number;
 }
 
 interface Selection {
@@ -40,6 +47,62 @@ export function reservePreparedReplay(id: string) {
 }
 
 let current: Run | undefined;
+
+/** Maps the account `replay-driver-707` to the simulator's driver `707`. */
+export function simulatorDriverId(accountId: string) {
+  return accountId.replace(/^replay-driver-/, '');
+}
+
+/** The shift the simulator announced or is playing, if any. */
+export function selectedReplay() {
+  const run = current?.owner ? current : undefined;
+  if (run) return {driverId: run.driverId, selectionId: prepared?.id, running: true};
+  return prepared
+    ? {driverId: prepared.driverId, selectionId: prepared.id, running: false}
+    : undefined;
+}
+
+/** Whether the driver's shift is being played right now. */
+export function replayRunning(accountId: string) {
+  return current?.owner !== undefined &&
+    current.driverId === simulatorDriverId(accountId);
+}
+
+/** Resolves once no run is active, or `false` after `timeoutMs`. */
+export async function waitForReplayStop(timeoutMs: number) {
+  const deadline = Date.now() + timeoutMs;
+  while (current?.owner || starting) {
+    if (Date.now() >= deadline) return false;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  return true;
+}
+
+function latestOrderIds(run: Run) {
+  for (let index = run.events.length - 1; index >= 0; index--) {
+    const event = run.events[index]!;
+    if (event.type !== 'feed_snapshot' || !isRecord(event.data)) continue;
+    const orders = event.data.orders;
+    return new Set(Array.isArray(orders)
+      ? orders.flatMap((order) => isRecord(order) && order.id != null ? [String(order.id)] : [])
+      : []);
+  }
+  return new Set<string>();
+}
+
+/** Records the driver's answer to an order of the current feed snapshot. */
+export function decideReplayOffer(
+  accountId: string, orderId: string, decision: ReplayDecision,
+) {
+  const run = current;
+  if (!run?.owner || run.driverId !== simulatorDriverId(accountId)) return 'shift_inactive';
+  if (!latestOrderIds(run).has(orderId)) return 'order_unavailable';
+  if (run.decisions.has(orderId)) return 'already_decided';
+  run.decisions.set(orderId, decision);
+  notify();
+  return 'ok';
+}
+
 const watchers = new Set<() => void>();
 
 function notify() {
@@ -96,6 +159,7 @@ export function startReplayPublisher(ws: WebSocket) {
       current = {
         id: randomUUID(), owner: ws, driverId: input.driverId,
         shiftId: input.shiftId, status: 'running', events: [],
+        decisions: new Map(),
       };
       notify();
     } else {
@@ -148,6 +212,7 @@ export function startReplayWatcher(ws: WebSocket) {
           prepared: prepared ? {id: prepared.id, driverId: prepared.driverId,
             shiftId: prepared.shiftId, start: prepared.start} : null,
           driverId: run?.driverId, shiftId: run?.shiftId,
+          decisions: Object.fromEntries(run?.decisions ?? []),
         });
         const frame = state !== nextState
           ? nextState

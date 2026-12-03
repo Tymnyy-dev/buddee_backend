@@ -10,9 +10,10 @@ import type {Actor} from '../domain/request.js';
 import {refreshSessions} from '../server/session.js';
 import {changeShift} from '../shifts.js';
 import {stopReplay} from '../server/replay-http.js';
+import {endReplayShift, startReplayShift} from './replay-shift.js';
 import {defaultFilters} from './context.js';
 import type {AssistantContext, WireReply} from './context.js';
-import {InvalidInput} from './input.js';
+import {DriverNotSelected, InvalidInput} from './input.js';
 
 const zone = {
   type: 'integer',
@@ -192,6 +193,37 @@ export async function callControlTool(
       return result('unauthorized');
     }
     const active = name === 'start_shift';
+    if (actor.historical) {
+      // Смена исторического водителя — это прогон в симуляторе.
+      const status = await (active ? startReplayShift(actor) : endReplayShift(actor))
+        .catch((error: unknown) => {
+          if (error instanceof DriverNotSelected) return 'not_selected' as const;
+          throw error;
+        });
+      if (status !== 'ok') {
+        return result(
+          status === 'unavailable' ? 'insufficient_data'
+            : status === 'busy' ? 'driver_busy' : 'forbidden',
+          undefined,
+          undefined,
+          status === 'unavailable'
+            ? 'Симулятор недоступен'
+            : status === 'busy'
+              ? 'Смена уже запускается, попробуйте ещё раз'
+              : 'Смена этого водителя не выбрана в симуляторе',
+        );
+      }
+      if (active) {
+        context.reset();
+        context.active = true;
+      } else {
+        context.reset();
+      }
+      return result('ok', {active}, {
+        type: 'state_sync',
+        payload: {shift_active: active},
+      });
+    }
     try {
       await changeShift(pool, actor, active);
       if (!active) await stopReplay();

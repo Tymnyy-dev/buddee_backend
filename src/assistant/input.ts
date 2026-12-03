@@ -27,6 +27,9 @@ export function parseTs(ts: string) {
 /** Validation failure for a Drivee assistant command. */
 export class InvalidInput extends Error {}
 
+/** A historical driver acted while the simulator had selected another one. */
+export class DriverNotSelected extends InvalidInput {}
+
 /** Validates an assistant payload as a keyed object. */
 export function record(input: unknown) {
   if (!isRecord(input)) {
