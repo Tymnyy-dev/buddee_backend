@@ -59,9 +59,9 @@ test('Drivee exposes 59 tools on its WebSocket', { skip: !databaseUrl, timeout: 
       (gen_random_uuid(), 'p', 'today', 'A', 'B', 300, 'completed', $2, 701, now(), now()),
       (gen_random_uuid(), 'p', 'legacy', 'A', 'B', 300, 'completed', $2, 999, now(), NULL),
       (gen_random_uuid(), 'p', 'other', 'A', 'B', 300, 'completed', 'other', 999, now(), now()),
-      (gen_random_uuid(), 'p', 'dst-early', 'A', 'B', 300, 'completed', $2, 20, now(), '2025-11-02 05:30Z'),
-      (gen_random_uuid(), 'p', 'dst-late', 'A', 'B', 300, 'completed', $2, 30, now(), '2025-11-02 06:30Z'),
-      (gen_random_uuid(), 'p', 'dst-previous', 'A', 'B', 300, 'completed', $2, 99, now(), '2025-11-02 03:59Z')
+      (gen_random_uuid(), 'p', 'early', 'A', 'B', 300, 'completed', $2, 20, now(), '2025-11-02 05:30Z'),
+      (gen_random_uuid(), 'p', 'late', 'A', 'B', 300, 'completed', $2, 30, now(), '2025-11-02 06:30Z'),
+      (gen_random_uuid(), 'p', 'before-shift', 'A', 'B', 300, 'completed', $2, 99, now(), '2025-11-02 03:59Z')
   `, [assigned, actor.id])
   await changeOrder(db, actor, { type: 'order.complete', orderId: assigned })
   assert.ok((await db.query('SELECT completed_at FROM orders WHERE id = $1', [assigned])).rows[0].completed_at)
@@ -500,19 +500,22 @@ test('Drivee exposes 59 tools on its WebSocket', { skip: !databaseUrl, timeout: 
   const { readDriverPerformance, readDriverStatistics, readShiftSummary } = await import('../dist/assistant/statistics.js')
   const { pool } = await import('../dist/server/database.js')
   t.after(() => pool.end())
-  const repeatedHour = await readDriverStatistics(actor.id, 'America/New_York', new Date('2025-11-02T15:00Z'))
-  assert.equal(repeatedHour.gross_earnings_rub, 50)
-  assert.equal(repeatedHour.completed_orders, 2)
-  const [dstToday, dstYesterday] = await readDriverPerformance(actor.id, 'America/New_York', new Date('2025-11-02T15:00Z'))
-  assert.equal(dstToday.recorded_shift_seconds, 4.5 * 3600)
-  assert.equal(dstToday.earnings_in_recorded_shifts_rub, 50)
-  assert.equal(dstYesterday.recorded_shift_seconds, 0.5 * 3600)
-  assert.equal(dstYesterday.earnings_in_recorded_shifts_rub, 99)
-  const closedShift = await readShiftSummary(actor.id, 'America/New_York', new Date('2025-11-02T15:00Z'))
+  const simulated = new Date('2025-11-02T15:00Z')
+  const pastDay = await readDriverStatistics(actor.id, simulated)
+  assert.equal(pastDay.local_date, '2025-11-02')
+  assert.equal(pastDay.gross_earnings_rub, 149)
+  assert.equal(pastDay.completed_orders, 3)
+  const [pastToday, pastYesterday] = await readDriverPerformance(actor.id, simulated)
+  assert.equal(pastToday.recorded_shift_seconds, 5 * 3600)
+  assert.equal(pastToday.earnings_in_recorded_shifts_rub, 149)
+  assert.equal(pastYesterday.local_date, '2025-11-01')
+  assert.equal(pastYesterday.recorded_shift_seconds, 0)
+  assert.equal(pastYesterday.earnings_in_recorded_shifts_rub, 0)
+  const closedShift = await readShiftSummary(actor.id, simulated)
   assert.equal(closedShift.active, false)
   assert.equal(closedShift.duration_seconds, 5 * 3600)
   assert.equal(closedShift.gross_earnings_rub, 149)
-  const empty = await readDriverStatistics(actor.id, 'UTC', new Date('2025-11-10T15:00Z'))
+  const empty = await readDriverStatistics(actor.id, new Date('2025-11-10T15:00Z'))
   assert.equal(empty.gross_earnings_rub, 0)
   assert.equal(empty.completed_orders, 0)
 })

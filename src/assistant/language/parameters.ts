@@ -158,7 +158,7 @@ export function extractParameters(phrase: string, ts: string) {
 
   const zoneIds = positions(
     text,
-    `${ZONES}\\s*(?:номер\\s*|№\\s*)?${QUANTITY}(?![а-я0-9])`,
+    `${ZONES}\\s*(?:назначения\\s*)?(?:номер\\s*|№\\s*)?${QUANTITY}(?![а-я0-9])`,
   ).map((m) => numberOf(m[1]!));
   add(['zone_id'], zoneIds);
   add(
@@ -263,6 +263,10 @@ export function extractParameters(phrase: string, ts: string) {
         text,
         `(?:дешевле|минимум|не меньше|цен[ауы])\\s+${QUANTITY}(?!\\s*(?:км|километр|метр|м(?![а-я])|мин|час|%|зон|район))`,
       ).map((m) => numberOf(m[1]!)),
+    );
+    add(
+      ['price_rub'],
+      positions(text, `${QUANTITY}\\s+за\\s+заказ`).map((m) => numberOf(m[1]!)),
     );
     add(
       ['income_rub'],

@@ -69,7 +69,7 @@ for (const { id, text, expect, payload } of cases) {
   const wanted = Object.entries(expect.arguments ?? {})
   if (wanted.length) {
     argCases += 1
-    const extracted = extractParameters(text, ts, 'Europe/Moscow')
+    const extracted = extractParameters(text, ts)
     const fields = properties.get(expect.name) ?? []
     const ok = wanted.every(([key, value]) =>
       fields.includes(key) && !extracted.ambiguous.has(key) && extracted.values[key] === value)

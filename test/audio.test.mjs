@@ -59,7 +59,7 @@ test('audio session enforces order, length, rate and idle limits', async () => {
   assert.throws(() => audio.push(buildFrame(2, [Uint8Array.of(0b01111000, 0)])), /Пропущен/)
   assert.throws(() => audio.finish(0), /не начата/) // ошибка сбросила запись
 
-  audio.start('Europe/Moscow')
+  audio.start()
   audio.push(buildFrame(0, [Uint8Array.of(0b01111000, 0), Uint8Array.of(0b01111000, 0)]))
   assert.throws(() => audio.finish(5), /Потеряны/)
 

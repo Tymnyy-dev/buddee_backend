@@ -260,8 +260,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-const OFF_TOPIC_REPLY =
-  'Я помогаю с заказами, спросом и настройками смены. Переформулируйте запрос.';
+const OFF_TOPIC_REPLY = 'Переформулируйте.';
 const CLARIFICATION =
   'Уточните запрос. Укажите номер зоны или заказа, если он нужен для ответа.';
 const FIELD_NAMES: Record<string, string> = {
