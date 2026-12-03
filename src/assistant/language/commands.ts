@@ -15,7 +15,7 @@ import {
 import {planCompound} from './compound.js';
 import {requestChoice, takeChoice} from './choice.js';
 import {recordUtterance} from './metrics.js';
-import {fuse} from './fusion.js';
+import {fuse, hasDomainWords} from './fusion.js';
 import {languageEngine} from './inference.js';
 import {rankSemantic} from './semantic-client.js';
 import {
@@ -419,6 +419,7 @@ export function createLanguageHandler(run: Generate = generate) {
               candidates.map((item) => item.tool.name),
               semantic,
               confident !== undefined,
+              hasDomainWords(text),
             );
       const chosen = fused.auto ? toolByName(fused.auto) : undefined;
       if (fused.offTopic) {

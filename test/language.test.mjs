@@ -363,6 +363,23 @@ test('number words are turned into digits for the semantic classifier', async ()
   assert.equal(digitize('Без чисел'), 'без чисел')
 })
 
+test('a phrase without domain words never runs a function and is off-topic when MiniLM sees it', async () => {
+  const { fuse, hasDomainWords } = await import('../dist/assistant/language/fusion.js')
+  assert.equal(hasDomainWords('Покажи прогноз погоды на вечер'), false)
+  assert.equal(hasDomainWords('Найди ближайший шиномонтаж'), false)
+  assert.equal(hasDomainWords('Напомни пробей через час'), false)
+  assert.equal(hasDomainWords('Выгоден ли заказ 10?'), true)
+  assert.equal(hasDomainWords('Сколько мне сегодня накапало?'), true)
+  assert.equal(hasDomainWords('Исключи ЗОНУ 5'), true)
+  const sem = (...pairs) => pairs.map(([name, score]) => ({ name, score }))
+  const withOff = fuse(['a'], sem(['a', 0.5], ['__off_topic__', 0.3]), false, false)
+  assert.deepEqual([withOff.auto, withOff.offTopic], [null, true])
+  const noOff = fuse(['a', 'b'], sem(['a', 0.5], ['b', 0.1]), false, false)
+  assert.deepEqual([noOff.auto, noOff.offTopic ?? false], [null, false])
+  assert.equal(fuse(['a', 'b'], sem(['a', 0.5], ['b', 0.1]), false, true).auto, 'a')
+  assert.equal(fuse(['a', 'b'], sem(['a', 0.5], ['b', 0.1])).auto, 'a')
+})
+
 test('confirmation dictionary classifies whole replies only', async () => {
   const { classifyReply } = await import('../dist/assistant/language/confirmation.js')
   for (const text of ['Да', 'да!', ' ДА. ', 'Подтверждаю', 'ага', 'Хорошо,']) assert.equal(classifyReply(text), 'yes', text)

@@ -18,6 +18,34 @@ const DOMINANT_MIN_SCORE = 0.3;
 /** How many times the semantic leader must outscore the semantic runner-up. */
 const DOMINANT_RATIO = 1.5;
 
+/**
+ * Word stems of the assistant's domain: orders, zones, shifts, money, demand.
+ * A phrase with none of them never runs a function by itself, so a request
+ * such as «прогноз погоды» or «найди шиномонтаж» is not mistaken for a command.
+ * Time words («час», «вечер») are left out on purpose: they occur everywhere.
+ */
+const DOMAIN_STEMS = [
+  'заказ', 'вызов', 'заявк', 'зон', 'район', 'смен', 'спрос', 'цен', 'ставк',
+  'стоимост', 'руб', '₽', 'км', 'километр', 'метр', 'доход', 'выруч', 'заработ',
+  'накап', 'накоп', 'получ', 'прибыл', 'выгод', 'пассажир', 'подач', 'поезд',
+  'рейс', 'фильтр', 'карт', 'пик', 'перерыв', 'пауз', 'отдох', 'обед', 'график',
+  'расписан', 'статистик', 'цел', 'расход', 'чист', 'средн', 'горяч', 'такси',
+  'клиент', 'работ', 'день', 'дня', 'дней', 'недел', 'итог', 'результат',
+  'направлен', 'ожидан', 'ехат', 'поехат', 'переех', 'перемест', 'остат',
+  'домой', 'заканчив', 'выход', 'выйт', 'ограничен', 'точк', 'пообед',
+  'ажиотаж', 'отвез', 'отвоз',
+];
+// «район» ищется и внутри слова: распознавание иногда склеивает «верни район».
+const DOMAIN_WORDS = new RegExp(
+  `(?<![а-я])(?:${DOMAIN_STEMS.join('|')})|район`,
+  'u',
+);
+
+/** Whether the phrase mentions anything the assistant can act on. */
+export function hasDomainWords(text: string) {
+  return DOMAIN_WORDS.test(text.toLowerCase().replaceAll('ё', 'е'));
+}
+
 /** A function name with its semantic score. */
 export interface Scored {
   name: string;
@@ -46,12 +74,20 @@ export function fuse(
   lexical: string[],
   semantic: Scored[] | null,
   lexicalConfident = false,
+  domain = true,
 ): Fused {
   if (semantic === null) {
     return {auto: null, options: lexical.slice(0, 2)};
   }
   if (semantic[0]?.name === OFF_TOPIC) {
     return {auto: null, options: [], offTopic: true};
+  }
+  if (!domain) {
+    // Ни одного слова предметной области: автозапуска нет. Если MiniLM хоть
+    // как-то видит «вне темы», это отказ, иначе вопрос по лучшим кандидатам.
+    if (semantic.some((item) => item.name === OFF_TOPIC)) {
+      return {auto: null, options: [], offTopic: true};
+    }
   }
   semantic = semantic.filter((item) => item.name !== OFF_TOPIC);
   const scores = new Map<string, number>();
@@ -91,5 +127,5 @@ export function fuse(
   const agree = lexical[0] === name && semantic[0]?.name === name;
   const score = semantic.find((item) => item.name === name)?.score ?? -1;
   const enough = score >= (agree ? AGREE_MIN_SCORE : DISAGREE_MIN_SCORE);
-  return {auto: clear && enough ? name : null, options};
+  return {auto: clear && enough && domain ? name : null, options};
 }
