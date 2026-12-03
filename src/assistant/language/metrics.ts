@@ -8,6 +8,7 @@ export type UtteranceOutcome =
   | 'llm'
   | 'fallback'
   | 'clarify'
+  | 'chosen'
   | 'missing_parameters'
   | 'write_rejected'
   | 'question'
