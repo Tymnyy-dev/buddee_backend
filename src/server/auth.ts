@@ -101,8 +101,7 @@ export function authenticate(authorization: string | undefined) {
 }
 
 /**
- * Проверяет общий сервисный токен в заголовке `Authorization`. Он даёт доступ
- * от имени любого водителя, поэтому принимается только из заголовка.
+ * Проверяет общий сервисный токен в формате `Bearer <token>`.
  */
 export function serviceAuthorized(authorization: string | undefined) {
   const token = /^Bearer ([A-Za-z0-9_-]+)$/i.exec(authorization ?? '')?.[1];

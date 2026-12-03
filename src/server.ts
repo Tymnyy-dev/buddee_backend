@@ -84,7 +84,6 @@ server.on('upgrade', (request, socket, head) => {
   }
 
   if (request.url === '/ws/shift' && serviceAuthorized(authorization)) {
-    // Общий токен действует от имени любого водителя: браузерам он не нужен.
     if (request.headers.origin === undefined && protocols.length === 0) {
       driveeWss.handleUpgrade(request, socket, head, (ws) =>
         startAssistantSocket(ws, undefined, {service: true}),
@@ -111,12 +110,19 @@ server.on('upgrade', (request, socket, head) => {
       return;
     }
     const token = tokenProtocols[0]?.slice(driverTokenPrefix.length);
-    driver = authorization === undefined &&
+    const browserAuthorization = authorization === undefined &&
         protocols.length === 2 &&
         protocols.includes(driverProtocol) &&
         tokenProtocols.length === 1
-      ? authenticate(`Bearer ${token}`)
+      ? `Bearer ${token}`
       : undefined;
+    if (request.url === '/ws/shift' && serviceAuthorized(browserAuthorization)) {
+      driveeWss.handleUpgrade(request, socket, head, (ws) =>
+        startAssistantSocket(ws, undefined, {service: true}),
+      );
+      return;
+    }
+    driver = authenticate(browserAuthorization);
     if (!driver) {
       socket.end(
         'HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n',
