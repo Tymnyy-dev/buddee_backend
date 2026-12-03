@@ -4,25 +4,28 @@ import {getRecommendation} from '../pricing/runtime.js';
 import type {AssistantContext, WireReply} from './context.js';
 import type {Order} from './input.js';
 
+function hasTripMeasurements(order: Order) {
+  const {
+    pickup_m: pickup,
+    trip_distance_m: distance,
+    trip_duration_s: duration,
+  } = order;
+  return (
+    distance !== null &&
+    distance > 0 &&
+    duration !== null &&
+    duration > 0 &&
+    (pickup === 0 || order.pickup_duration_s !== null)
+  );
+}
+
 /** Requests a price only when the order has enough economics data. */
 export async function recommendAssistantOrder(
   order: Order,
   context: AssistantContext,
   ts: string,
 ) {
-  const {
-    pickup_m: pickup,
-    trip_distance_m: distance,
-    trip_duration_s: duration,
-  } = order;
-  if (
-    !context.economics ||
-    distance === null ||
-    distance <= 0 ||
-    duration === null ||
-    duration <= 0 ||
-    (pickup !== 0 && order.pickup_duration_s === null)
-  ) {
+  if (!context.economics || !hasTripMeasurements(order)) {
     return null;
   }
 
@@ -78,25 +81,32 @@ async function computeEvaluation(order: Order, context: AssistantContext, ts: st
   if (order.to_zone !== null && excluded_zones.includes(order.to_zone)) {
     return {reason: 'Зона назначения исключена'};
   }
-  const result = await recommendAssistantOrder(order, context, ts);
-  if (!result || !context.economics) {
+  if (!hasTripMeasurements(order)) {
     return {reason: 'Недостаточно данных для оценки'};
   }
 
-  const bid = result.pricing.recommendedPrice;
+  const economics = context.economics;
+  const result = await priceAssistantOrder(order, ts, economics);
+  const {marketPrice, recommendedPrice} = result.pricing;
+  const bid =
+    !economics && marketPrice !== null
+      ? Math.round(marketPrice)
+      : recommendedPrice;
   const {operatingCost, totalDurationMinutes} = result.economics;
-  if (bid === null || operatingCost === null || !totalDurationMinutes) {
+  if (
+    bid === null ||
+    !totalDurationMinutes ||
+    (economics && operatingCost === null)
+  ) {
     return {reason: 'Недостаточно исторических аналогов'};
   }
   if (bid > 2147483647) {
     return {reason: 'Рекомендуемая ставка вне допустимого диапазона'};
   }
-  return {
-    bid,
-    score:
-      ((bid * (1 - context.economics.commissionRate) - operatingCost) * 60) /
-      totalDurationMinutes,
-  };
+  const income =
+    bid * (1 - (economics?.commissionRate ?? 0)) -
+    (operatingCost ?? 0);
+  return {bid, score: (income * 60) / totalDurationMinutes};
 }
 
 type Evaluation = Awaited<ReturnType<typeof computeEvaluation>>;
