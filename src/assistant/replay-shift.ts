@@ -69,8 +69,12 @@ export function answerReplayOffer(
   payload: Record<string, unknown>,
 ) {
   requireSelectedReplayDriver(actor);
+  const feedNumber = payload.feed_number;
   const orderId = payload.order_id;
-  if (typeof orderId !== 'string' || !orderId.trim() || orderId.length > 64) {
+  if (feedNumber !== undefined
+    ? typeof feedNumber !== 'number' || !Number.isSafeInteger(feedNumber) ||
+        feedNumber < 1
+    : typeof orderId !== 'string' || !orderId.trim() || orderId.length > 64) {
     return {status: 'invalid_order'};
   }
   const price = payload.price;
@@ -84,8 +88,14 @@ export function answerReplayOffer(
     return {status: 'invalid_order'};
   }
   return {
-    status: decideReplayOffer(actor.id, orderId, {
-      decision, ...(typeof price === 'number' ? {price} : {}),
-    }),
+    status: decideReplayOffer(
+      actor.id,
+      feedNumber !== undefined
+        ? {feedNumber: feedNumber as number}
+        : orderId as string,
+      {
+        decision, ...(typeof price === 'number' ? {price} : {}),
+      },
+    ),
   };
 }

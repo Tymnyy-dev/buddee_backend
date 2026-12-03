@@ -19,6 +19,8 @@ interface Run {
   status: Status;
   events: Record<string, unknown>[];
   decisions: Map<string, ReplayDecision>;
+  /** Stable "Заказ №N" per order id, issued at first appearance in a snapshot. */
+  numbers: Map<string, number>;
 }
 
 /** The driver's answer to an offer of the shared replay. */
@@ -90,12 +92,39 @@ function latestOrderIds(run: Run) {
   return new Set<string>();
 }
 
+/**
+ * Adds a stable `feedNumber` to every order of a feed snapshot. Numbers are
+ * issued once per run in snapshot order and never reused or renumbered, so a
+ * spoken number keeps naming the same order while the feed reshuffles.
+ */
+function numberSnapshot(run: Run, event: Record<string, unknown>) {
+  if (event.type !== 'feed_snapshot' || !isRecord(event.data) ||
+      !Array.isArray(event.data.orders)) return event;
+  const orders = event.data.orders.map((order: unknown) => {
+    if (!isRecord(order) || order.id == null) return order;
+    const id = String(order.id);
+    let number = run.numbers.get(id);
+    if (number === undefined) {
+      number = run.numbers.size + 1;
+      run.numbers.set(id, number);
+    }
+    return {...order, feedNumber: number};
+  });
+  return {...event, data: {...event.data, orders}};
+}
+
 /** Records the driver's answer to an order of the current feed snapshot. */
 export function decideReplayOffer(
-  accountId: string, orderId: string, decision: ReplayDecision,
+  accountId: string,
+  target: string | {feedNumber: number},
+  decision: ReplayDecision,
 ) {
   const run = current;
   if (!run?.owner || run.driverId !== simulatorDriverId(accountId)) return 'shift_inactive';
+  const orderId = typeof target === 'string'
+    ? target
+    : [...run.numbers].find(([, number]) => number === target.feedNumber)?.[0];
+  if (orderId === undefined) return 'order_unavailable';
   if (!latestOrderIds(run).has(orderId)) return 'order_unavailable';
   if (run.decisions.has(orderId)) return 'already_decided';
   run.decisions.set(orderId, decision);
@@ -159,7 +188,7 @@ export function startReplayPublisher(ws: WebSocket) {
       current = {
         id: randomUUID(), owner: ws, driverId: input.driverId,
         shiftId: input.shiftId, status: 'running', events: [],
-        decisions: new Map(),
+        decisions: new Map(), numbers: new Map(),
       };
       notify();
     } else {
@@ -168,7 +197,7 @@ export function startReplayPublisher(ws: WebSocket) {
       if (input.type === 'publish_event' && isRecord(input.event)) {
         const event = await priceReplayEvent(input.event);
         if (run.owner !== ws || ws.readyState !== WebSocket.OPEN) return;
-        run.events.push(event);
+        run.events.push(numberSnapshot(run, event));
         notify();
       } else if (input.type === 'publish_state') {
         const status = input.status;

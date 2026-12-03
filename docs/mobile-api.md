@@ -157,8 +157,10 @@ HTTP 200 возвращает объект с `orderId`, `status`, `algorithmVer
 | --- | --- | --- |
 | `replay_shift_start` | Необязательное `selection_id` (должен совпадать с `broadcast_state.prepared.id`). Если прогон уже идёт, он останавливается и запускается с начала. | `replay_shift_start` с `payload: {status, shift_active}`. `status`: `ok`, `no_selection`, `busy` (выбор изменился или запуск уже идёт), `unavailable` (симулятор не ответил). |
 | `replay_shift_end` | Пустой объект. Ждёт остановки симулятора. Повтор безопасен. | `replay_shift_end` с `payload: {status, shift_active: false}`. |
-| `buddee_accept` | `order_id` (ID заказа из ленты прогона), необязательная `price` (целые рубли). | `buddee_accept` с `payload.status`: `ok`, `invalid_order`, `shift_inactive`, `order_unavailable` (заказа нет в последнем снимке ленты), `already_decided`. |
-| `buddee_hide` | `order_id`. | Как у `buddee_accept`: отклонение заказа. |
+| `buddee_accept` | `order_id` (ID заказа из ленты прогона) или `feed_number` (номер «Заказ №N» из `feedNumber` карточки, имеет приоритет), необязательная `price` (целые рубли). | `buddee_accept` с `payload.status`: `ok`, `invalid_order`, `shift_inactive`, `order_unavailable` (заказа нет в последнем снимке ленты), `already_decided`. |
+| `buddee_hide` | `order_id` или `feed_number`. | Как у `buddee_accept`: отклонение заказа. |
+
+В событиях `feed_snapshot`, которые бэкенд отдаёт наблюдателям прогона, у каждого заказа есть `feedNumber`. Сервер выдаёт его при первом появлении заказа в прогоне, по порядку снимка. Номер не меняется, когда лента переупорядочивается, не переиспользуется и сбрасывается с новым прогоном. Заказ, которого нет в последнем снимке, по номеру не находится (`order_unavailable`).
 
 `driver_utterance` для исторического водителя работает до начала смены. Без языкового режима (`LLM_ENABLED=0`) помощник отвечает, что смена не начата. Инструменты `start_shift` и `end_shift` запускают и останавливают прогон так же, как `replay_shift_start` и `replay_shift_end`. Ответы водителя на заказы попадают в `broadcast_state.decisions` — объект `order_id → {decision: "accept"|"decline", price?}` для текущего прогона.
 
