@@ -4,19 +4,11 @@ import {getRecommendation} from '../pricing/runtime.js';
 import type {AssistantContext, WireReply} from './context.js';
 import type {Order} from './input.js';
 
-function hasTripMeasurements(order: Order) {
-  const {
-    pickup_m: pickup,
-    trip_distance_m: distance,
-    trip_duration_s: duration,
-  } = order;
-  return (
-    distance !== null &&
-    distance > 0 &&
-    duration !== null &&
-    duration > 0 &&
-    (pickup === 0 || order.pickup_duration_s !== null)
-  );
+function hasTripMeasurements(
+  order: Order,
+): order is Order & {trip_distance_m: number; trip_duration_s: number} {
+  const {trip_distance_m: distance, trip_duration_s: duration} = order;
+  return distance !== null && distance > 0 && duration !== null && duration > 0;
 }
 
 /** Requests a price only when the order has enough economics data. */
@@ -25,7 +17,11 @@ export async function recommendAssistantOrder(
   context: AssistantContext,
   ts: string,
 ) {
-  if (!context.economics || !hasTripMeasurements(order)) {
+  if (
+    !context.economics ||
+    !hasTripMeasurements(order) ||
+    (order.pickup_m !== 0 && order.pickup_duration_s === null)
+  ) {
     return null;
   }
 
@@ -86,7 +82,15 @@ async function computeEvaluation(order: Order, context: AssistantContext, ts: st
   }
 
   const economics = context.economics;
-  const result = await priceAssistantOrder(order, ts, economics);
+  // Estimate missing pickup time using the average speed of the trip.
+  const pickupDuration =
+    order.pickup_duration_s ??
+    Math.min(172800, (pickup / order.trip_distance_m) * order.trip_duration_s);
+  const result = await priceAssistantOrder(
+    {...order, pickup_duration_s: pickupDuration},
+    ts,
+    economics,
+  );
   const {marketPrice, recommendedPrice} = result.pricing;
   const bid =
     !economics && marketPrice !== null
