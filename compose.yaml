@@ -33,6 +33,21 @@ services:
     networks:
       - buddee
 
+  # Включается через ASR_ENGINE=gigaam и GIGAAM_URL=http://gigaam:8083 в .env бэкенда.
+  # Модель можно положить в ./models/gigaam (GIGAAM_PATH=/models/gigaam); иначе она
+  # скачивается из Hugging Face при первом запуске.
+  gigaam:
+    build: ./gigaam-service
+    restart: unless-stopped
+    environment:
+      GIGAAM_MODEL: "${GIGAAM_MODEL:-gigaam-v2-ctc}"
+      GIGAAM_PATH: "${GIGAAM_PATH:-}"
+    volumes:
+      - ./models/gigaam:/models/gigaam:ro
+      - gigaam-cache:/hf
+    networks:
+      - buddee
+
 networks:
   buddee:
     external: true
@@ -40,3 +55,4 @@ networks:
 
 volumes:
   llm-model-cache:
+  gigaam-cache:

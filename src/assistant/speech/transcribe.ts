@@ -1,5 +1,6 @@
 import {Worker} from 'node:worker_threads';
 import {AudioError} from './errors.js';
+import {asrEngine, transcribeGigaam} from './gigaam-client.js';
 import {sampleRate} from './opus.js';
 
 /** Включает распознавание речи на сервере (`WHISPER_ENABLED=1`). */
@@ -201,7 +202,8 @@ export function createTranscriber(
 }
 
 /** Общая для процесса очередь распознавания. */
-export const transcribe = createTranscriber();
+export const transcribe: Transcribe =
+  asrEngine === 'gigaam' ? transcribeGigaam : createTranscriber();
 
 /** Загружает модель заранее, чтобы первая фраза водителя не ждала. */
 export async function warmUpSpeech(run: Transcribe = transcribe) {

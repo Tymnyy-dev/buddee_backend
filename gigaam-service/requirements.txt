@@ -1,0 +1,2 @@
+onnx-asr[cpu,hub]==0.7.0
+numpy
