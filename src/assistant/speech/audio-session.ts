@@ -31,14 +31,12 @@ interface Recording {
   nextSeq: number;
   bytes: number;
   durationMs: number;
-  timeZone?: string;
 }
 
 /** Готовая к распознаванию запись. */
 export interface FinishedRecording {
   packets: Uint8Array[];
   durationMs: number;
-  timeZone?: string;
 }
 
 /** Копит Opus-пакеты одной фразы на соединении и следит за лимитами. */
@@ -53,7 +51,7 @@ export class AudioSession {
   ) {}
 
   /** Начинает запись; предыдущая незавершённая запись отбрасывается. */
-  start(timeZone?: string) {
+  start() {
     const now = this.now();
     this.starts = this.starts.filter((at) => now - at < 60_000);
     if (this.starts.length >= this.limits.perMinute) {
@@ -66,7 +64,6 @@ export class AudioSession {
       nextSeq: 0,
       bytes: 0,
       durationMs: 0,
-      timeZone,
     };
     this.touch();
     return {max_seconds: this.limits.maxSeconds, max_bytes: this.limits.maxBytes};
@@ -119,7 +116,6 @@ export class AudioSession {
     return {
       packets: recording.packets,
       durationMs: recording.durationMs,
-      timeZone: recording.timeZone,
     };
   }
 

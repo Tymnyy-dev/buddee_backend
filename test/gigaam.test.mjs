@@ -36,3 +36,12 @@ test('gigaam client reports an unreachable service as a transcription error', as
     { code: 'transcription_failed' },
   )
 })
+
+test('spelling fixes one-letter slips against the command lexicon only', async () => {
+  const { correctSpelling } = await import('../dist/assistant/language/spelling.js')
+  assert.equal(correctSpelling('ночни смену'), 'начни смену')
+  assert.equal(correctSpelling('начни смену'), 'начни смену')
+  assert.equal(correctSpelling('ставь триста'), 'ставь триста')
+  assert.equal(correctSpelling('Закройте'), 'Закройте')
+  assert.equal(correctSpelling('Привет, Александр'), 'Привет, Александр')
+})

@@ -18,12 +18,6 @@ export const zoneId = {
 } as const;
 export const orderId = {...zoneId, minimum: 1};
 export const minutes = {...zoneId, maximum: 1440};
-export const timeZone = {
-  type: 'string',
-  minLength: 1,
-  maxLength: 64,
-  description: 'Часовой пояс IANA, например Europe/Moscow.',
-} as const;
 
 export function tool(
   description: string,

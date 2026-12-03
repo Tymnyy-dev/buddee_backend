@@ -142,8 +142,6 @@ function selectTool() {
       }
       if (schema.type === 'integer' && schema.default !== undefined) {
         input.value = String(schema.default);
-      } else if (name === 'time_zone') {
-        input.value = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
       }
       label.append(input);
       if ('description' in schema && schema.description) {
@@ -414,7 +412,6 @@ askForm.addEventListener('submit', (event) => {
     ts,
     payload: {
       text: askInput.value.trim(),
-      time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     },
   });
 });

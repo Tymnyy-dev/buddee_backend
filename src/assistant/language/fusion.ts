@@ -12,6 +12,12 @@ export const AGREE_MIN_SCORE = 0.2;
 /** Minimum semantic score to run a function the rankings disagree on. */
 export const DISAGREE_MIN_SCORE = 0.35;
 
+/** Minimum semantic score of a leader that clearly outranks the runner-up. */
+const DOMINANT_MIN_SCORE = 0.3;
+
+/** How many times the semantic leader must outscore the semantic runner-up. */
+const DOMINANT_RATIO = 1.5;
+
 /** A function name with its semantic score. */
 export interface Scored {
   name: string;
@@ -62,6 +68,20 @@ export function fuse(
   }
   const name = first[0];
   let clear = !second || first[1] / second[1] >= LEAD_RATIO;
+  // Оба ранжировщика ставят функцию первой, а MiniLM заметно уверенней в ней,
+  // чем в следующей: общий лексический хвост («куда сейчас лучше…») не повод
+  // переспрашивать.
+  const top = semantic[0];
+  const next = semantic[1];
+  if (
+    !clear &&
+    top?.name === name &&
+    lexical[0] === name &&
+    top.score >= DOMINANT_MIN_SCORE &&
+    (!next || top.score >= next.score * DOMINANT_RATIO)
+  ) {
+    clear = true;
+  }
   if (
     lexicalConfident &&
     !semantic.slice(0, 3).some((item) => item.name === lexical[0])

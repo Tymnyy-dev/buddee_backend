@@ -42,7 +42,7 @@ const byTool = new Map()
 for (const { id, text, expect, payload } of cases) {
   if (expect.clarify) {
     const names = selectCandidates(text).map(item => item.tool.name)
-    const extracted = extractParameters(text, ts, payload ? payload.time_zone : 'Europe/Moscow')
+    const extracted = extractParameters(text, ts)
     const verdict = {
       missing_argument: () => !Object.hasOwn(extracted.values, expect.field),
       ambiguous: () => extracted.ambiguous.size > 0 || names.length > 1,

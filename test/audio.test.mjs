@@ -81,14 +81,13 @@ test('audio session rejects overlong recordings and expires idle ones', async ()
 
 test('audio session returns the recording', () => {
   const audio = new AudioSession(limits)
-  audio.start('Asia/Yekaterinburg')
+  audio.start()
   const packet = Uint8Array.of(0b01111000, 7)
   audio.push(buildFrame(0, [packet, packet]))
   audio.push(buildFrame(1, [packet]))
   const done = audio.finish(1)
   assert.equal(done.packets.length, 3)
   assert.equal(done.durationMs, 60)
-  assert.equal(done.timeZone, 'Asia/Yekaterinburg')
   audio.dispose()
 })
 

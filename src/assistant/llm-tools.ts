@@ -196,7 +196,7 @@ export async function callLlmTool(
       if (actor?.role !== 'driver') {
         return toolResult(name, 'unauthorized');
       }
-      return await callStatisticsTool(toolName, actor.id, args);
+      return await callStatisticsTool(toolName, actor.id, args, new Date(parseTs(ts)));
     }
     if (isLocationTool(toolName)) {
       const now = parseTs(ts);

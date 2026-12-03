@@ -270,9 +270,7 @@ export class DriverSession {
         );
       }
       this.audioErrorSent = false;
-      const limits = this.audio.start(
-        typeof body.time_zone === 'string' ? body.time_zone : undefined,
-      );
+      const limits = this.audio.start();
       this.emit({
         type: 'audio_started',
         reply_to_event_id: eventId,
@@ -298,7 +296,7 @@ export class DriverSession {
     });
     const replies = await this.utteranceReplies(
       eventId,
-      {text: recognized.text, time_zone: recording.timeZone},
+      {text: recognized.text},
       ts,
     );
     this.sendReplies(replies ?? [], eventId, ts);

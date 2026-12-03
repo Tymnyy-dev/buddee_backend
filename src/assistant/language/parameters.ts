@@ -3,7 +3,7 @@ export function normalize(text: string) {
   return text.toLowerCase().replaceAll('ё', 'е');
 }
 
-const WORDS: Record<string, number> = {
+export const WORDS: Record<string, number> = {
   один: 1,
   одного: 1,
   одиннадцать: 11,
@@ -135,11 +135,7 @@ function dateFor(text: string, ts: string) {
 }
 
 /** Extracts tool arguments from text and flags ambiguous values. */
-export function extractParameters(
-  phrase: string,
-  ts: string,
-  timeZone: unknown,
-) {
+export function extractParameters(phrase: string, ts: string) {
   const text = normalize(phrase).replace(
     /(\d)[ \u00a0](?=\d{3}(?:\D|$))/g,
     '$1',
@@ -274,15 +270,5 @@ export function extractParameters(
     );
   }
   add(['date', 'start_date'], dateFor(text, ts));
-  const explicitZone =
-    phrase.match(/[A-Za-z]+\/[A-Za-z0-9_+/-]+/)?.[0] ??
-    (/\bUTC\b/i.test(phrase) ? 'UTC' : undefined);
-  const validZone =
-    typeof timeZone === 'string' &&
-    /^[A-Za-z][A-Za-z0-9_+/-]{0,63}$/.test(timeZone);
-  add(
-    ['time_zone'],
-    explicitZone ? [explicitZone] : validZone ? [timeZone] : [],
-  );
   return {values, ambiguous};
 }

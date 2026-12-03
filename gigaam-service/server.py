@@ -3,8 +3,10 @@
 POST /recognize   PCM16 mono 16 кГц (тело запроса) -> {"text": "..."}
 GET  /health      {"status": "ok"}
 
-Модель задаёт GIGAAM_MODEL (по умолчанию gigaam-v2-ctc); GIGAAM_PATH — каталог
-с заранее скачанной ONNX-моделью (без него onnx-asr качает её из Hugging Face).
+Модель задаёт GIGAAM_MODEL (по умолчанию gigaam-v3-ctc), квантизацию —
+GIGAAM_QUANTIZATION (int8 или пусто для fp32), потоки ONNX Runtime — GIGAAM_THREADS.
+GIGAAM_PATH — каталог с заранее скачанной ONNX-моделью (без него onnx-asr качает
+её из Hugging Face).
 """
 
 import json
@@ -14,15 +16,25 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import numpy as np
 import onnx_asr
+import onnxruntime as ort
 
 SAMPLE_RATE = 16000
 MAX_BODY = 2_000_000  # около 60 секунд PCM16
 HOST = os.environ.get("GIGAAM_HOST", "127.0.0.1")
 PORT = int(os.environ.get("GIGAAM_PORT", "8083"))
-MODEL = os.environ.get("GIGAAM_MODEL", "gigaam-v2-ctc")
+MODEL = os.environ.get("GIGAAM_MODEL", "gigaam-v3-ctc")
 PATH = os.environ.get("GIGAAM_PATH") or None
+QUANTIZATION = os.environ.get("GIGAAM_QUANTIZATION", "int8") or None
+THREADS = int(os.environ.get("GIGAAM_THREADS", "3"))
 
-model = onnx_asr.load_model(MODEL, PATH)
+options = ort.SessionOptions()
+options.intra_op_num_threads = THREADS
+options.inter_op_num_threads = 1
+model = onnx_asr.load_model(
+    MODEL, PATH, quantization=QUANTIZATION, sess_options=options
+)
+# Первый вызов дольше остальных: прогреваем сессию до первого запроса.
+model.recognize(np.zeros(SAMPLE_RATE, dtype=np.float32), sample_rate=SAMPLE_RATE)
 # Сессия ONNX Runtime общая: распознаём по одному запросу за раз.
 lock = threading.Lock()
 

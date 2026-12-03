@@ -227,7 +227,7 @@ test('Russian examples cover every tool and keep neighboring intents distinct',
 test('arguments are extracted by unit and scope, with conflicts flagged', async () => {
   const { extractParameters } = await import('../dist/assistant/language/parameters.js')
   const ts = '2025-12-19 23:30:00'
-  const read = (text, tz) => extractParameters(text, ts, tz)
+  const read = (text) => extractParameters(text, ts)
   const route = read('Из зоны 3 в зону 5 на скорости 30 км/ч').values
   assert.equal(route.from_zone_id, 3)
   assert.equal(route.to_zone_id, 5)
@@ -242,7 +242,6 @@ test('arguments are extracted by unit and scope, with conflicts flagged', async 
   assert.equal(read('Сколько осталось до цели в 7 000 рублей?').values.goal_rub, 7000)
   assert.equal(read('Посчитай заказ №42 за 650 рублей').values.order_id, 42)
   assert.equal(read('Сколько заказов завтра?').values.date, '2025-12-20')
-  assert.equal(read('Сколько я заработал по Europe/Moscow?', 'Asia/Tokyo').values.time_zone, 'Europe/Moscow')
   assert.ok(read('Исключи зону 3 или 8').ambiguous.has('zone_id'))
 })
 
@@ -278,21 +277,21 @@ test('feed evaluation reports each skip reason once per order', { skip: !process
 test('parameter extraction understands compound Russian numerals', async () => {
   const { extractParameters } = await import('../dist/assistant/language/parameters.js')
   const ts = '2025-12-19 23:30:00'
-  const price = text => extractParameters(text, ts, 'UTC').values.price_rub
+  const price = text => extractParameters(text, ts).values.price_rub
   assert.equal(price('Не показывай заказы дешевле двести пятьдесят рублей'), 250)
   assert.equal(price('Хочу зарабатывать две тысячи рублей'), 2000)
   assert.equal(price('Цена две тысячи пятьсот рублей'), 2500)
   assert.equal(price('Цена сорок пять рублей'), 45)
   assert.equal(price('Цена пятьсот рублей'), 500)
   assert.equal(price('Цена пять три рубля'), undefined)
-  assert.equal(extractParameters('Исключи зону двадцать три', ts, 'UTC').values.zone_id, 23)
-  assert.equal(extractParameters('Подача не дальше 2км', ts, 'UTC').values.distance_m, 2000)
+  assert.equal(extractParameters('Исключи зону двадцать три', ts).values.zone_id, 23)
+  assert.equal(extractParameters('Подача не дальше 2км', ts).values.distance_m, 2000)
 })
 
 test('price and hourly income are read without a currency unit after a marker', async () => {
   const { extractParameters } = await import('../dist/assistant/language/parameters.js')
   const ts = '2025-12-19 23:30:00'
-  const values = text => extractParameters(text, ts, 'UTC').values
+  const values = text => extractParameters(text, ts).values
   assert.equal(values('Не показывай заказы дешевле 300').price_rub, 300)
   assert.equal(values('Установи минимальную цену 400').price_rub, 400)
   assert.equal(values('Хочу зарабатывать 800 в час').income_rub, 800)
@@ -338,7 +337,7 @@ test('pending confirmation is confirmed, declined, expired or cancelled by anoth
 test('compound filter commands are split only when every part is complete', async () => {
   const { planCompound } = await import('../dist/assistant/language/compound.js')
   const ts = '2025-12-19 23:30:00'
-  const plan = text => planCompound(text, ts, 'UTC')
+  const plan = text => planCompound(text, ts)
   assert.deepEqual(plan('Не показывай заказы дешевле 300 и подачу не дальше двух километров'), [
     { name: 'set_minimum_order_price', args: { price_rub: 300 } },
     { name: 'set_max_pickup_distance', args: { distance_m: 2000 } },
@@ -397,4 +396,31 @@ test('fusion runs a clear, well supported leader and otherwise asks', async () =
   assert.equal(fuse(['a'], sem(['a', 0.6], ['__off_topic__', 0.5])).auto, 'a')
   assert.equal(fuse([], sem(['a', 0.6])).auto, 'a')
   assert.deepEqual(fuse([], []), { auto: null, options: [] })
+})
+
+test('fusion runs the function both rankings lead when MiniLM clearly prefers it', async () => {
+  const { fuse } = await import('../dist/assistant/language/fusion.js')
+  const semantic = [
+    { name: 'get_low_demand_zones', score: 0.42 },
+    { name: 'get_best_demand_zones', score: 0.19 },
+  ]
+  const lexical = ['get_low_demand_zones', 'get_best_demand_zones']
+  assert.equal(fuse(lexical, semantic).auto, 'get_low_demand_zones')
+  // Лидеры расходятся: прежнее поведение, сразу ничего не выполняется.
+  assert.equal(fuse(['get_best_demand_zones', 'get_low_demand_zones'], semantic).auto, null)
+  // MiniLM не уверен или лидеры близки: переспрашиваем.
+  assert.equal(
+    fuse(lexical, [
+      { name: 'get_low_demand_zones', score: 0.28 },
+      { name: 'get_best_demand_zones', score: 0.1 },
+    ]).auto,
+    null,
+  )
+  assert.equal(
+    fuse(lexical, [
+      { name: 'get_low_demand_zones', score: 0.42 },
+      { name: 'get_best_demand_zones', score: 0.35 },
+    ]).auto,
+    null,
+  )
 })

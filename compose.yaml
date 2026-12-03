@@ -40,7 +40,9 @@ services:
     build: ./gigaam-service
     restart: unless-stopped
     environment:
-      GIGAAM_MODEL: "${GIGAAM_MODEL:-gigaam-v2-ctc}"
+      GIGAAM_MODEL: "${GIGAAM_MODEL:-gigaam-v3-ctc}"
+      GIGAAM_QUANTIZATION: "${GIGAAM_QUANTIZATION-int8}"
+      GIGAAM_THREADS: "${GIGAAM_THREADS:-3}"
       GIGAAM_PATH: "${GIGAAM_PATH:-}"
     volumes:
       - ./models/gigaam:/models/gigaam:ro

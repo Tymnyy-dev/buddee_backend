@@ -69,7 +69,6 @@ function classify(part: string): Signature | undefined {
 export function planCompound(
   phrase: string,
   ts: string,
-  timeZone: unknown,
 ): CompoundStep[] | null {
   const text = normalize(phrase).trim();
   if (UNSAFE.test(text)) {
@@ -100,7 +99,7 @@ export function planCompound(
     }
     const args: Record<string, unknown> = {};
     if (signature.field) {
-      const extracted = extractParameters(source, ts, timeZone);
+      const extracted = extractParameters(source, ts);
       const value = extracted.values[signature.field];
       if (
         extracted.ambiguous.has(signature.field) ||

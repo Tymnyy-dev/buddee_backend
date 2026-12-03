@@ -19,7 +19,10 @@ const url = (() => {
 })();
 
 /** Time the semantic service gets before the lexical ranking is used alone. */
-const TIMEOUT_MS = 1500;
+const TIMEOUT_MS = (() => {
+  const value = Number(process.env.LLM_SEMANTIC_TIMEOUT_MS);
+  return Number.isFinite(value) && value > 0 ? value : 700;
+})();
 
 /**
  * Ranks function names for the phrase with the semantic service. Returns null

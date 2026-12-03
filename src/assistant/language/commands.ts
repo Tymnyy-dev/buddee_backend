@@ -270,7 +270,6 @@ const FIELD_NAMES: Record<string, string> = {
   to_zone_id: 'номер зоны назначения',
   zone_a_id: 'номер первой зоны',
   zone_b_id: 'номер второй зоны',
-  time_zone: 'часовой пояс, например Europe/Moscow',
   goal_rub: 'дневную цель в рублях',
   arrival_in_minutes: 'время до прибытия в минутах',
   price_rub: 'цену в рублях',
@@ -431,8 +430,8 @@ export function createLanguageHandler(run: Generate = generate) {
     signal: AbortSignal,
   ): Promise<WireReply[]> => {
     const text = commandText(body.text);
-    const extracted = extractParameters(text, ts, body.time_zone);
-    const compound = planCompound(text, ts, body.time_zone);
+    const extracted = extractParameters(text, ts);
+    const compound = planCompound(text, ts);
     if (compound) {
       recordUtterance('compound', {candidates: compound.length});
       return executeCompound(context, actor, compound, ts);

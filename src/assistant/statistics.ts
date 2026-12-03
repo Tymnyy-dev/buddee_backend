@@ -1,27 +1,13 @@
 import {pool} from '../server/database.js';
-import {InvalidInput} from './input.js';
 
-function canonicalTimeZone(timeZone: string) {
-  if (!/^[A-Za-z][A-Za-z0-9_+/-]{0,63}$/.test(timeZone)) {
-    throw new InvalidInput('Ожидается часовой пояс IANA');
-  }
-  try {
-    return new Intl.DateTimeFormat('en', {timeZone}).resolvedOptions().timeZone;
-  } catch (error) {
-    if (!(error instanceof RangeError)) {
-      throw error;
-    }
-    throw new InvalidInput('Ожидается часовой пояс IANA');
-  }
-}
+/** Simulation time is expressed in UTC, so statistics days are UTC days. */
+const SIMULATION_ZONE = 'UTC';
 
 /** Reads earnings and completed orders for the driver's local day. */
 export async function readDriverStatistics(
   driverId: string,
-  timeZone: string,
-  now = new Date(),
+  now: Date,
 ) {
-  const canonicalZone = canonicalTimeZone(timeZone);
   // A local date comparison includes both occurrences of repeated local times.
   const {
     rows: [result],
@@ -43,13 +29,13 @@ export async function readDriverStatistics(
     LEFT JOIN orders o ON o.driver_id = $1 AND o.status = 'completed'
     GROUP BY today
   `,
-    [driverId, canonicalZone, now],
+    [driverId, SIMULATION_ZONE, now],
   );
   return {
     ...result!,
     completed_orders: Number(result!.completed_orders),
     gross_earnings_rub: Number(result!.gross_earnings_rub),
-    time_zone: timeZone,
+    time_zone: SIMULATION_ZONE,
   };
 }
 
@@ -86,8 +72,7 @@ function perHour(amount: number, seconds: number) {
 /** Aggregates driver performance over a period. */
 export async function readDriverPerformance(
   driverId: string,
-  timeZone: string,
-  now = new Date(),
+  now: Date,
 ) {
   const {rows} = await pool.query<{
     day_offset: number;
@@ -138,13 +123,13 @@ export async function readDriverPerformance(
     ) AS stats
     ORDER BY day_offset
   `,
-    [driverId, now, canonicalTimeZone(timeZone)],
+    [driverId, now, SIMULATION_ZONE],
   );
   return rows.map((row) => {
     const {day_offset, ...day} = row;
     return {
       ...day,
-      time_zone: timeZone,
+      time_zone: SIMULATION_ZONE,
       is_partial: day_offset === 0,
       gross_earnings_rub: Number(day.gross_earnings_rub),
       completed_orders: Number(day.completed_orders),
@@ -162,11 +147,8 @@ export async function readDriverPerformance(
 /** Reads earnings and order counts for a driver's shift. */
 export async function readShiftSummary(
   driverId: string,
-  timeZone: string,
-  now = new Date(),
+  now: Date,
 ) {
-  // The timezone is validated and returned so the client can render the ISO instants.
-  canonicalTimeZone(timeZone);
   const {
     rows: [shift],
   } = await pool.query<{
@@ -200,7 +182,7 @@ export async function readShiftSummary(
   const {ends_at, ...data} = shift;
   return {
     ...data,
-    time_zone: timeZone,
+    time_zone: SIMULATION_ZONE,
     ends_at: shift.active ? null : ends_at,
     as_of: now,
     duration_seconds: seconds,

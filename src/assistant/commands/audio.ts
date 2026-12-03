@@ -2,6 +2,7 @@ import type {WireReply} from '../context.js';
 import {AudioError} from '../speech/errors.js';
 import type {FinishedRecording} from '../speech/audio-session.js';
 import {decodeOpus} from '../speech/opus.js';
+import {correctSpelling} from '../language/spelling.js';
 import {cleanTranscript, prepareSpeech} from '../speech/preprocess.js';
 import {transcribe} from '../speech/transcribe.js';
 import type {Transcribe} from '../speech/transcribe.js';
@@ -61,11 +62,23 @@ export async function recognize(
       processing_ms: Math.round(performance.now() - started),
     };
   }
+  const recognizing = performance.now();
   const raw = await run(speech.samples, signal);
-  const text = cleanTranscript(raw, speech.speechMs);
-  if (!text) {
+  const cleaned = cleanTranscript(raw, speech.speechMs);
+  if (!cleaned) {
     throw new AudioError('audio_empty', 'Речь не распознана');
   }
+  const text = correctSpelling(cleaned);
+  console.info(
+    'assistant_speech',
+    JSON.stringify({
+      source: 'asr',
+      decode_ms: Math.round(recognizing - started),
+      asr_ms: Math.round(performance.now() - recognizing),
+      speech_ms: Math.round(speech.speechMs),
+      corrected: text !== cleaned,
+    }),
+  );
   return {
     text,
     audio_ms: Math.round(recording.durationMs),

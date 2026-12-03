@@ -68,20 +68,20 @@
 {"id":"ru-068","text":"Подбери место постоять в радиусе 3 км от зоны 8","expect":{"name":"get_optimal_waiting_location","arguments":{"from_zone_id":8,"radius_km":3}}}
 {"id":"ru-069","text":"Сколько ехать между зонами 7 и 12?","expect":{"name":"get_zone_accessibility","arguments":{"from_zone_id":7,"to_zone_id":12}}}
 {"id":"ru-070","text":"Оцени время дороги из зоны 19 в зону 24 при 40 км/ч","expect":{"name":"get_zone_accessibility","arguments":{"from_zone_id":19,"to_zone_id":24,"speed_kmh":40}}}
-{"id":"ru-071","text":"Сколько поездок я выполнил и сколько выручки получил сегодня?","expect":{"name":"get_driver_statistics","arguments":{"time_zone":"Europe/Moscow"}}}
-{"id":"ru-072","text":"Дай сводку за день по числу завершённых заказов и их сумме, UTC","expect":{"name":"get_driver_statistics","arguments":{"time_zone":"UTC"}}}
-{"id":"ru-073","text":"Какая сумма набежала у меня за день?","expect":{"name":"get_today_income","arguments":{"time_zone":"Europe/Moscow"}}}
-{"id":"ru-074","text":"Сколько выручки я собрал сегодня по Asia/Tokyo?","expect":{"name":"get_today_income","arguments":{"time_zone":"Asia/Tokyo"}}}
-{"id":"ru-075","text":"Какой у меня чек в среднем за сегодняшний день?","expect":{"name":"get_average_order_price","arguments":{"time_zone":"Europe/Moscow"}}}
-{"id":"ru-076","text":"Сколько в среднем принёс каждый мой заказ сегодня по UTC?","expect":{"name":"get_average_order_price","arguments":{"time_zone":"UTC"}}}
-{"id":"ru-077","text":"Какая выручка в пересчёте на час работы сегодня?","expect":{"name":"get_income_per_hour","arguments":{"time_zone":"Europe/Moscow"}}}
-{"id":"ru-078","text":"Сколько в среднем выручаю за трудовой час за сегодня по Asia/Tokyo?","expect":{"name":"get_income_per_hour","arguments":{"time_zone":"Asia/Tokyo"}}}
-{"id":"ru-079","text":"Сколько осталось до цели в 7 000 рублей?","expect":{"name":"get_daily_goal_progress","arguments":{"goal_rub":7000,"time_zone":"Europe/Moscow"}}}
-{"id":"ru-080","text":"Дотянул ли я сегодня до 8500 рублей по UTC?","expect":{"name":"get_daily_goal_progress","arguments":{"goal_rub":8500,"time_zone":"UTC"}}}
-{"id":"ru-081","text":"Как изменилась моя выручка относительно вчерашней?","expect":{"name":"compare_driver_performance","arguments":{"time_zone":"Europe/Moscow"}}}
-{"id":"ru-082","text":"Сравни вчерашний и сегодняшний результат работы в часовом поясе Asia/Tokyo","expect":{"name":"compare_driver_performance","arguments":{"time_zone":"Asia/Tokyo"}}}
-{"id":"ru-083","text":"Покажи общий результат этой смены","expect":{"name":"get_shift_summary","arguments":{"time_zone":"Europe/Moscow"}}}
-{"id":"ru-084","text":"Сколько длится смена и сколько она мне принесла по UTC?","expect":{"name":"get_shift_summary","arguments":{"time_zone":"UTC"}}}
+{"id":"ru-071","text":"Сколько поездок я выполнил и сколько выручки получил сегодня?","expect":{"name":"get_driver_statistics","arguments":{}}}
+{"id":"ru-072","text":"Дай сводку за день по числу завершённых заказов и их сумме, UTC","expect":{"name":"get_driver_statistics","arguments":{}}}
+{"id":"ru-073","text":"Какая сумма набежала у меня за день?","expect":{"name":"get_today_income","arguments":{}}}
+{"id":"ru-074","text":"Сколько выручки я собрал сегодня по Asia/Tokyo?","expect":{"name":"get_today_income","arguments":{}}}
+{"id":"ru-075","text":"Какой у меня чек в среднем за сегодняшний день?","expect":{"name":"get_average_order_price","arguments":{}}}
+{"id":"ru-076","text":"Сколько в среднем принёс каждый мой заказ сегодня по UTC?","expect":{"name":"get_average_order_price","arguments":{}}}
+{"id":"ru-077","text":"Какая выручка в пересчёте на час работы сегодня?","expect":{"name":"get_income_per_hour","arguments":{}}}
+{"id":"ru-078","text":"Сколько в среднем выручаю за трудовой час за сегодня по Asia/Tokyo?","expect":{"name":"get_income_per_hour","arguments":{}}}
+{"id":"ru-079","text":"Сколько осталось до цели в 7 000 рублей?","expect":{"name":"get_daily_goal_progress","arguments":{"goal_rub":7000}}}
+{"id":"ru-080","text":"Дотянул ли я сегодня до 8500 рублей по UTC?","expect":{"name":"get_daily_goal_progress","arguments":{"goal_rub":8500}}}
+{"id":"ru-081","text":"Как изменилась моя выручка относительно вчерашней?","expect":{"name":"compare_driver_performance","arguments":{}}}
+{"id":"ru-082","text":"Сравни вчерашний и сегодняшний результат работы в часовом поясе Asia/Tokyo","expect":{"name":"compare_driver_performance","arguments":{}}}
+{"id":"ru-083","text":"Покажи общий результат этой смены","expect":{"name":"get_shift_summary","arguments":{}}}
+{"id":"ru-084","text":"Сколько длится смена и сколько она мне принесла по UTC?","expect":{"name":"get_shift_summary","arguments":{}}}
 {"id":"ru-085","text":"Что у меня останется после комиссии и затрат в этой поездке?","expect":{"name":"calculate_trip_profit","arguments":{}}}
 {"id":"ru-086","text":"Посчитай чистую прибыль по заказу 84","expect":{"name":"calculate_trip_profit","arguments":{"order_id":84}}}
 {"id":"ru-087","text":"Сколько чистыми в час даст конкретно этот заказ?","expect":{"name":"calculate_hourly_income","arguments":{}}}
@@ -116,7 +116,6 @@
 {"id":"ru-116","text":"Сколько осталось до моей дневной цели?","expect":{"clarify":true,"reason":"missing_argument","field":"goal_rub"}}
 {"id":"ru-117","text":"Когда приеду, в зоне 12 будут заказы?","expect":{"clarify":true,"reason":"missing_argument","field":"arrival_in_minutes"}}
 {"id":"ru-118","text":"Сколько ехать из района 8?","expect":{"clarify":true,"reason":"missing_argument","field":"to_zone_id"}}
-{"id":"ru-119","text":"Сколько я выручил за день?","expect":{"clarify":true,"reason":"missing_argument","field":"time_zone"},"payload":{"time_zone":null}}
 {"id":"ru-120","text":"Исключи зону 3 или 8","expect":{"clarify":true,"reason":"ambiguous"}}
 {"id":"ru-121","text":"Не показывай заказы дешевле 300 или 500 рублей","expect":{"clarify":true,"reason":"ambiguous"}}
 {"id":"ru-122","text":"Начать смену или всё-таки завершить её?","expect":{"clarify":true,"reason":"ambiguous"}}
