@@ -134,6 +134,23 @@ function dateFor(text: string, ts: string) {
   );
 }
 
+const NUMBER_RUN = new RegExp(
+  `(?<![а-я0-9])(?:${WORD_PATTERN.replace('полтора|', '')})(?:\\s+(?:${WORD_PATTERN}))*(?![а-я])(?!\\s+[а-я]+(?:ый|ой|ий|ая|ое|ую)(?![а-я]))`,
+  'gu',
+);
+
+/**
+ * Replaces Russian number words with digits («заказ десять» → «заказ 10»).
+ * The semantic classifier is trained on digits and misreads number words.
+ * Ordinals («сорок пятый») and sequences that are not valid numbers stay.
+ */
+export function digitize(phrase: string) {
+  return normalize(phrase).replace(NUMBER_RUN, (match) => {
+    const value = numberOf(match);
+    return Number.isFinite(value) ? String(value) : match;
+  });
+}
+
 /** Extracts tool arguments from text and flags ambiguous values. */
 export function extractParameters(phrase: string, ts: string) {
   const text = normalize(phrase).replace(

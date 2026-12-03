@@ -6,7 +6,7 @@ import {callLlmTool, llmToolCatalog} from '../llm-tools.js';
 import {generate, InferenceError} from './inference.js';
 import type {Generate} from './inference.js';
 import {russianExamples} from './examples.js';
-import {extractParameters, normalize} from './parameters.js';
+import {digitize, extractParameters, normalize} from './parameters.js';
 import {
   CONFIRM_REQUIRED,
   requestConfirmation,
@@ -406,7 +406,7 @@ export function createLanguageHandler(run: Generate = generate) {
       chosen ? 'chosen' : exact ? 'exact' : 'lexical';
     let inferenceMs: number | undefined;
     if (!entry && languageEngine() === 'fusion') {
-      const semantic = await rankSemantic(text, signal);
+      const semantic = await rankSemantic(digitize(text), signal);
       if (signal.aborted) {
         recordUtterance('cancelled');
         return [];

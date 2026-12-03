@@ -353,6 +353,16 @@ test('a short ordinal reply picks one of the offered functions and expires', asy
   assert.equal(takeChoice(context, 'первое', '2025-12-19 23:31:00'), null)
 })
 
+test('number words are turned into digits for the semantic classifier', async () => {
+  const { digitize } = await import('../dist/assistant/language/parameters.js')
+  assert.equal(digitize('Выгоден ли заказ десять?'), 'выгоден ли заказ 10?')
+  assert.equal(digitize('Исключи зону двадцать три'), 'исключи зону 23')
+  assert.equal(digitize('Установи цену двести пятьдесят рублей'), 'установи цену 250 рублей')
+  assert.equal(digitize('Выгоден ли сорок пятый?'), 'выгоден ли сорок пятый?')
+  assert.equal(digitize('Через полтора часа'), 'через полтора часа')
+  assert.equal(digitize('Без чисел'), 'без чисел')
+})
+
 test('confirmation dictionary classifies whole replies only', async () => {
   const { classifyReply } = await import('../dist/assistant/language/confirmation.js')
   for (const text of ['Да', 'да!', ' ДА. ', 'Подтверждаю', 'ага', 'Хорошо,']) assert.equal(classifyReply(text), 'yes', text)
