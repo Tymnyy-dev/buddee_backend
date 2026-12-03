@@ -307,7 +307,7 @@ export async function callControlTool(
   const data = {filters: context.filters};
   const message =
     name === 'exclude_area'
-      ? `Зона ${args.zone_id} исключена из фильтра заказов.`
+      ? 'Зона исключена.'
       : undefined;
   return result('ok', data, {type: 'state_sync', payload: data}, message);
 }

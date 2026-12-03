@@ -32,8 +32,8 @@ function choice(value: unknown, labels: Readonly<Record<string, string>>): strin
 
 function interval(data: Data): string {
   return [data.starts_at, data.ends_at]
-    .map((value) => String(value).replace('T', ' ').slice(0, 16))
-    .join(' – ');
+    .map((value) => String(value).replace('T', ' ').slice(11, 16))
+    .join('–');
 }
 
 function zones(label: string, empty: string, key = 'zones') {
@@ -123,10 +123,10 @@ const successMessages: Record<ToolName, (data: Data) => string> = {
     return `Наиболее доходный тип заказа по истории — подача ${distanceBand(group.pickup_distance)}, поездка ${distanceBand(group.trip_distance)}.`;
   },
   set_minimum_order_price: (data) =>
-    `Установлена минимальная цена заказа — ${money(object(data.filters).min_price)}.`,
+    `Минимум ${money(object(data.filters).min_price)}.`,
   set_max_pickup_distance: (data) =>
-    `Установлена максимальная дистанция подачи — ${amount(object(data.filters).max_pickup_m, 'м')}.`,
-  exclude_area: () => 'Зона исключена из фильтра заказов.',
+    `Подача до ${amount(object(data.filters).max_pickup_m, 'м')}.`,
+  exclude_area: () => 'Зона исключена.',
   include_area: () => 'Зона возвращена в рекомендации.',
   reset_filters: () => 'Фильтры заказов сброшены.',
   get_filters: (data) => {
@@ -155,7 +155,7 @@ const successMessages: Record<ToolName, (data: Data) => string> = {
     `Следующий прогнозируемый пик спроса — ${interval(data)}, около ${amount(data.city_expected_orders, 'заказов')}.`,
   get_popular_destinations: zones('Зоны с наибольшим ожидаемым числом высадок', 'В прогнозе нет популярных зон высадки.', 'destinations'),
   get_area_activity_history: (data) =>
-    `В зоне ${data.zone_id} за ${data.date} создано заказов — ${number.format(Number(object(data.totals).created))}.`,
+    `Создано заказов —${number.format(Number(object(data.totals).created))}.`,
   get_area_demand: (data) => zoneDemand(data, 'Ожидаемый спрос'),
   get_demand_forecast: (data) =>
     `Прогноз на ${interval(data)}. ${zones('Зоны с наибольшим спросом', 'Подходящих зон нет.')(data)}`,

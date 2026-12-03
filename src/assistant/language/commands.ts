@@ -185,15 +185,15 @@ export function selectCandidates(text: string) {
 
 const WRITE_INTENT: Record<string, RegExp> = {
   start_shift:
-    /(?:начни|начинаю|открой|открываю|запусти|стартую)[^.?!]*(?:смену|работу)/,
+    /(?:начни|начать|начинаю|начинай|открой|открыть|открываю|запусти|запустить|стартую|стартуй)[^.?!]*(?:смену|работу)/,
   end_shift:
-    /(?:заверши|завершаю|закрой|закрываю|заканчиваю|закончи|останови)[^.?!]*(?:смену|работу)/,
+    /(?:заверши|завершить|завершаю|закрой|закрыть|закрываю|заканчиваю|закончи|закончить|останови|остановить)[^.?!]*(?:смену|работу)/,
   set_minimum_order_price:
-    /(?:не показывай|не предлагай|установи|поставь|зад[а-я]*|фильтруй)[^.?!]*(?:цен[ауые]|дешевле|заказ[а-я]*)/,
+    /(?:не показывай|не предлагай|установи|установить|поставь|поставить|зад[а-я]*|фильтруй|фильтровать)[^.?!]*(?:цен[ауые]|дешевле|заказ[а-я]*)/,
   set_max_pickup_distance:
     /(?:показывай|установи|ограничь|поставь|не предлагай)[^.?!]*(?:подач[а-я]*|км|километр)/,
   set_target_hourly_income:
-    /(?:хочу зарабатывать|установи|поставь|зад[а-я]*)[^.?!]*(?:в час|цел[а-я]* доход)/,
+    /(?:хочу зарабатывать|установи|установить|поставь|поставить|зад[а-я]*)[^.?!]*(?:в час|цел[а-я]* доход)/,
   exclude_area:
     /(?:исключи|убери|не предлагай)[^.?!]*(?:зон[а-я]*|район[а-я]*)/,
   include_area:
@@ -205,7 +205,7 @@ function canWrite(name: string, phrase: string, args: Record<string, unknown>) {
   const text = normalize(phrase);
   if (
     !WRITE_INTENT[name]?.test(text) ||
-    /(?:,|[.!]|\sи\s)\s*(?:начни|начинаю|заверши|законч[иа]|закрой|установи|выстави|исключи|показывай|не предлагай)|\?|\bif\b|(?:^|\s)(?:если|или|можно ли|надо ли|не (?:нач|закр|заверш|устанав|исключ))[а-я\s]/.test(
+    /(?:,|[.!]|\sи\s)\s*(?:начни|начать|начинаю|заверши|завершить|закрыть|закончить|законч[иа]|закрой|установи|выстави|исключи|показывай|не предлагай)|\?|\bif\b|(?:^|\s)(?:если|или|можно ли|надо ли|не (?:нач|закр|заверш|устанав|исключ))[а-я\s]/.test(
       text,
     )
   ) {
@@ -219,6 +219,28 @@ function canWrite(name: string, phrase: string, args: Record<string, unknown>) {
     return true;
   }
   return typeof Object.values(args)[0] === 'number';
+}
+
+const FILTER_TOOLS = new Set([
+  'set_minimum_order_price',
+  'set_max_pickup_distance',
+  'set_target_hourly_income',
+  'exclude_area',
+  'include_area',
+  'reset_filters',
+]);
+const QUESTION_REPLY =
+  'Это вопрос, поэтому я ничего не меняю. Чтобы выполнить действие, скажите команду, например «начни смену».';
+
+/** Распознаёт вопрос по знаку или по вопросительному слову: голосовой ввод приходит без пунктуации. */
+function isQuestion(phrase: string) {
+  const text = normalize(phrase).trim();
+  return (
+    text.includes('?') ||
+    /^(?:а\s+)?(?:какой|какая|какое|какие|каков[а-я]*|сколько|почему|зачем|когда|что|как|где|куда|есть ли)(?:\s|$)|(?:^|\s)ли(?:\s|$)/.test(
+      text,
+    )
+  );
 }
 
 function parseChoice(text: string) {
@@ -559,6 +581,15 @@ export function createLanguageHandler(run: Generate = generate) {
       ];
     }
     if (isControlMutation(entry.name) && !canWrite(entry.name, text, args)) {
+      if (isQuestion(text)) {
+        // Вопрос ничего не меняет: о фильтрах отвечаем их текущими значениями,
+        // об остальном объясняем, как отдать команду.
+        recordUtterance('question', {tool, candidates: count, inferenceMs});
+        if (FILTER_TOOLS.has(entry.name)) {
+          return executeTool(context, actor, 'get_filters', {}, ts);
+        }
+        return [context.message(QUESTION_REPLY)];
+      }
       recordUtterance('write_rejected', {tool, candidates: count, inferenceMs});
       return [
         context.message(

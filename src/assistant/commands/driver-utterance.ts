@@ -89,10 +89,10 @@ export function tryDriverUtterance(
       );
     }
     const message = bid
-      ? `Ставлю ${price} рублей`
+      ? `Ставка ${price} ₽`
       : skip
-        ? 'Пропускаю заказ'
-        : 'Беру заказ';
+        ? 'Пропущен'
+        : 'Взят';
     replies.push(context.message(message, order.order_id, price));
     return replies;
   }

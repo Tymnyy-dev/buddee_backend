@@ -10,6 +10,7 @@ export type UtteranceOutcome =
   | 'clarify'
   | 'missing_parameters'
   | 'write_rejected'
+  | 'question'
   | 'busy'
   | 'model_error'
   | 'executed'
