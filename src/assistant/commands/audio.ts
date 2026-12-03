@@ -5,6 +5,8 @@ import {decodeOpus} from '../speech/opus.js';
 import {cleanTranscript, prepareSpeech} from '../speech/preprocess.js';
 import {transcribe} from '../speech/transcribe.js';
 import type {Transcribe} from '../speech/transcribe.js';
+import {recognizeCommand} from '../speech/vosk-client.js';
+import type {RecognizeCommand} from '../speech/vosk-client.js';
 
 /** Builds the response sent to clients that submit audio while it is off. */
 export function audioUnsupported(): WireReply {
@@ -41,12 +43,23 @@ export async function recognize(
   recording: FinishedRecording,
   signal: AbortSignal,
   run: Transcribe = transcribe,
+  command: RecognizeCommand = recognizeCommand,
 ): Promise<Recognized> {
   const started = performance.now();
   const decoded = await decodeOpus(recording.packets);
   const speech = prepareSpeech(decoded);
   if (!speech) {
     throw new AudioError('audio_empty', 'Речь не обнаружена');
+  }
+  // Короткая команда из грамматики обходит Whisper (а с ним и тяжёлый разбор).
+  const fast = await command(speech.samples, signal).catch(() => null);
+  if (fast) {
+    console.info('assistant_speech', JSON.stringify({source: 'vosk'}));
+    return {
+      text: fast,
+      audio_ms: Math.round(recording.durationMs),
+      processing_ms: Math.round(performance.now() - started),
+    };
   }
   const raw = await run(speech.samples, signal);
   const text = cleanTranscript(raw, speech.speechMs);

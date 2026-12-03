@@ -21,6 +21,18 @@ services:
     networks:
       - buddee
 
+  # Включается через VOSK_ENABLED=1 и VOSK_URL=http://vosk:8082 в .env бэкенда.
+  # Модель vosk-model-small-ru распакована в ./models/vosk (в образ не входит).
+  vosk:
+    build: ./vosk-service
+    restart: unless-stopped
+    environment:
+      VOSK_MODEL: /models/vosk
+    volumes:
+      - ./models/vosk:/models/vosk:ro
+    networks:
+      - buddee
+
 networks:
   buddee:
     external: true

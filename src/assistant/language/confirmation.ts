@@ -47,6 +47,9 @@ export const ORDER_ACCEPT: ReadonlySet<string> = new Set([
   'беру',
   'принимай',
   'принять',
+  'возьми заказ',
+  'прими заказ',
+  'взять заказ',
   'давай',
   'да',
 ]);
@@ -56,6 +59,8 @@ export const ORDER_SKIP: ReadonlySet<string> = new Set([
   'пропусти',
   'пропуск',
   'скип',
+  'скрой заказ',
+  'не бери заказ',
   'не надо',
   'нет',
 ]);

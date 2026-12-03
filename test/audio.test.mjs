@@ -6,6 +6,8 @@ import { AudioSession } from '../dist/assistant/speech/audio-session.js'
 import { buildFrame, packetDurationMs, parseFrame } from '../dist/assistant/speech/frames.js'
 import { decodeOpus } from '../dist/assistant/speech/opus.js'
 import { cleanTranscript, prepareSpeech } from '../dist/assistant/speech/preprocess.js'
+import { recognize } from '../dist/assistant/commands/audio.js'
+import { commandFromSpeech } from '../dist/assistant/speech/vosk-grammar.js'
 import { createTranscriber } from '../dist/assistant/speech/transcribe.js'
 
 const limits = { maxSeconds: 1, maxBytes: 6000, idleMs: 50, perMinute: 2 }
@@ -146,4 +148,32 @@ test('transcriber queues, limits, transfers buffers and survives abandoned jobs'
   workers[0].emit('message', { error: true })
   await assert.rejects(failing, (error) => error.code === 'transcription_failed')
   assert.equal(workers.length, 1)
+})
+
+test('vosk grammar accepts whole commands and turns bids into digits', () => {
+  assert.equal(commandFromSpeech('Начни смену'), 'начни смену')
+  assert.equal(commandFromSpeech('ставь триста рублей'), 'ставь 300')
+  assert.equal(commandFromSpeech('поставь один рубль'), 'ставь 1')
+  assert.equal(commandFromSpeech('ставь [unk]'), undefined)
+  assert.equal(commandFromSpeech('начни'), undefined)
+  assert.equal(commandFromSpeech(''), undefined)
+})
+
+test('recognize skips whisper when vosk hears a command and falls back otherwise', async () => {
+  const silence = encodeTone(0.4, 0)
+  const packets = [...silence, ...encodeTone(1), ...silence]
+  const recording = { packets, durationMs: 1800 }
+  const signal = new AbortController().signal
+  let whisper = 0
+  const run = async () => { whisper++; return 'привет' }
+
+  const fast = await recognize(recording, signal, run, async () => 'начни смену')
+  assert.equal(fast.text, 'начни смену')
+  assert.equal(whisper, 0)
+
+  for (const command of [async () => null, async () => { throw new Error('down') }]) {
+    const slow = await recognize(recording, signal, run, command)
+    assert.equal(slow.text, 'привет')
+  }
+  assert.equal(whisper, 2)
 })
