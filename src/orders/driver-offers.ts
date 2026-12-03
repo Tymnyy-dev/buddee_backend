@@ -14,6 +14,8 @@ interface DriverOffer {
   replayed: boolean;
   distanceKm: number | null;
   offerId: string | null;
+  /** Stable per-driver number shown as "Заказ №N"; null once not actionable. */
+  feedNumber: number | null;
 }
 
 const offerLimit = 5;
@@ -43,6 +45,12 @@ const eligibleOffers = `
 type OfferCandidate = Pick<DriverOffer,
   'id' | 'pickup' | 'destination' | 'offeredPrice' | 'status' |
   'createdAt' | 'replayed' | 'distanceKm'>;
+
+/** An actionable offer identified by its feed number. */
+export interface ResolvedOffer {
+  orderId: string;
+  offerId: string;
+}
 
 /** Finds candidates within the smallest 2 km radius that can fill the feed. */
 export async function listOfferCandidates(
@@ -92,16 +100,26 @@ export async function listDriverOffers(
         LIMIT $4
         FOR KEY SHARE OF o SKIP LOCKED
       ), issued AS (
-        INSERT INTO driver_order_offers (driver_id, order_id, distance_km)
-        SELECT $1, s.id, s.distance_km
-        FROM selected s
-        WHERE NOT EXISTS (
-          SELECT 1 FROM driver_order_offers f
-          WHERE f.driver_id = $1 AND f.order_id = s.id
-        )
-        RETURNING order_id, offer_id
+        INSERT INTO driver_order_offers
+          (driver_id, order_id, distance_km, feed_number)
+        SELECT $1, n.id, n.distance_km,
+          base.last_number + row_number() OVER (ORDER BY n.position)
+        FROM (
+          SELECT s.id, s.distance_km, s.position
+          FROM selected s
+          WHERE NOT EXISTS (
+            SELECT 1 FROM driver_order_offers f
+            WHERE f.driver_id = $1 AND f.order_id = s.id
+          )
+        ) n
+        CROSS JOIN (
+          SELECT COALESCE(max(feed_number), 0) AS last_number
+          FROM driver_order_offers WHERE driver_id = $1
+        ) base
+        RETURNING order_id, offer_id, feed_number
       ), active_offers AS (
         SELECT s.id AS order_id, COALESCE(i.offer_id, f.offer_id) AS offer_id,
+          COALESCE(i.feed_number, f.feed_number) AS feed_number,
           s.distance_km, s.position
         FROM selected s
         LEFT JOIN issued i ON i.order_id = s.id
@@ -117,7 +135,9 @@ export async function listDriverOffers(
         END AS "bidResult",
         f.distance_km AS "distanceKm",
         CASE WHEN o.status = 'open' AND r.price IS NULL
-          THEN f.offer_id END AS "offerId"
+          THEN f.offer_id END AS "offerId",
+        CASE WHEN o.status = 'open' AND r.price IS NULL
+          THEN f.feed_number END AS "feedNumber"
       FROM orders o
       LEFT JOIN active_offers f ON f.order_id = o.id
       LEFT JOIN responses r ON r.order_id = o.id AND r.driver_id = $1
@@ -141,14 +161,34 @@ export async function listDriverOffers(
   }
 }
 
+/** Finds the driver's actionable offer by its feed number. */
+export async function resolveOfferByNumber(
+  pool: Pool,
+  driverId: string,
+  feedNumber: number,
+): Promise<ResolvedOffer | null> {
+  const {rows} = await pool.query<ResolvedOffer>(
+    `
+    SELECT f.order_id AS "orderId", f.offer_id AS "offerId"
+    FROM driver_order_offers f
+    JOIN orders o ON o.id = f.order_id
+    WHERE f.driver_id = $1 AND f.feed_number = $2
+      AND NOT f.hidden AND o.status = 'open'
+      AND NOT EXISTS (SELECT 1 FROM responses r
+        WHERE r.order_id = f.order_id AND r.driver_id = f.driver_id)
+    `,
+    [driverId, feedNumber],
+  );
+  return rows[0] ?? null;
+}
+
 /** Hides an offer for its driver so it stays excluded for that driver. */
 export async function hideDriverOffer(
   pool: Pool,
   driverId: string,
-  orderId: string,
-  offerId?: string,
+  target: {orderId: string; offerId?: string} | {feedNumber: number},
 ): Promise<boolean> {
-  const count = await hideDriverOffers(pool, driverId, [{orderId, offerId}]);
+  const count = await hideDriverOffers(pool, driverId, [target]);
   return count === 1;
 }
 
@@ -156,7 +196,7 @@ export async function hideDriverOffer(
 export async function hideDriverOffers(
   pool: Pool,
   driverId: string,
-  offers: {orderId: string; offerId?: string}[],
+  offers: ({orderId: string; offerId?: string} | {feedNumber: number})[],
 ): Promise<number> {
   const result = await pool.query(
     `
@@ -165,9 +205,13 @@ export async function hideDriverOffers(
     )
     UPDATE driver_order_offers f
     SET hidden = true
-    FROM shift, jsonb_to_recordset($2::jsonb) AS t("orderId" uuid, "offerId" uuid)
-    WHERE f.driver_id = shift.driver_id AND f.order_id = t."orderId"
-      AND (t."offerId" IS NULL OR f.offer_id = t."offerId")
+    FROM shift, jsonb_to_recordset($2::jsonb)
+      AS t("orderId" uuid, "offerId" uuid, "feedNumber" integer)
+    WHERE f.driver_id = shift.driver_id
+      AND CASE WHEN t."feedNumber" IS NOT NULL
+        THEN f.feed_number = t."feedNumber"
+        ELSE f.order_id = t."orderId"
+          AND (t."offerId" IS NULL OR f.offer_id = t."offerId") END
     `,
     [driverId, JSON.stringify(offers)],
   );

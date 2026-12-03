@@ -1,5 +1,5 @@
 import type {Actor} from '../../domain/request.js';
-import {hideDriverOffer, hideDriverOffers, listDriverOffers, listOfferCandidates} from '../../orders/driver-offers.js';
+import {hideDriverOffer, hideDriverOffers, listDriverOffers, listOfferCandidates, resolveOfferByNumber} from '../../orders/driver-offers.js';
 import {changeOrder} from '../../orders/mutations.js';
 import {RequestError} from '../../domain/request.js';
 import {refreshSessions} from '../../server/session.js';
@@ -13,6 +13,13 @@ const uuidPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 function validOfferId(value: unknown): value is string | undefined {
   return value === undefined ||
     (typeof value === 'string' && uuidPattern.test(value));
+}
+
+/** Parses an optional feed number; `null` means the field is malformed. */
+function feedNumber(value: unknown): number | null | undefined {
+  if (value === undefined) return undefined;
+  return typeof value === 'number' && Number.isSafeInteger(value) &&
+    value >= 1 && value <= 2_147_483_647 ? value : null;
 }
 
 /** Returns the highest-scoring offers for the driver's current zone. */
@@ -59,11 +66,21 @@ export async function acceptBuddeeOffer(
   if (actor?.role !== 'driver' || actor.historical) {
     return {status: 'unauthorized'};
   }
-  const offerId = payload.offer_id;
-  if (!validOfferId(offerId)) return {status: 'invalid_order'};
+  let orderId: unknown = payload.order_id;
+  const rawOfferId = payload.offer_id;
+  const number = feedNumber(payload.feed_number);
+  if (number === null || !validOfferId(rawOfferId)) {
+    return {status: 'invalid_order'};
+  }
+  let offerId: string | undefined = rawOfferId;
+  if (number !== undefined) {
+    const offer = await resolveOfferByNumber(pool, actor.id, number);
+    if (!offer) return {status: 'order_unavailable'};
+    ({orderId, offerId} = offer);
+  }
   try {
     await changeOrder(pool, actor, {
-      type: 'order.respond', requestId, orderId: payload.order_id,
+      type: 'order.respond', requestId, orderId,
       decision: Object.hasOwn(payload, 'price') ? 'counter' : 'accept',
       price: payload.price,
     }, true, offerId);
@@ -83,6 +100,12 @@ export async function hideBuddeeOffer(
   if (actor?.role !== 'driver' || actor.historical) {
     return {status: 'unauthorized'};
   }
+  const number = feedNumber(payload.feed_number);
+  if (number === null) return {status: 'invalid_order'};
+  if (number !== undefined) {
+    const hidden = await hideDriverOffer(pool, actor.id, {feedNumber: number});
+    return {status: hidden ? 'ok' : 'order_unavailable'};
+  }
   const orderId = payload.order_id;
   const offerId = payload.offer_id;
   if (
@@ -92,7 +115,7 @@ export async function hideBuddeeOffer(
   ) {
     return {status: 'invalid_order'};
   }
-  const hidden = await hideDriverOffer(pool, actor.id, orderId, offerId);
+  const hidden = await hideDriverOffer(pool, actor.id, {orderId, offerId});
   return {status: hidden ? 'ok' : 'order_unavailable'};
 }
 
@@ -109,8 +132,15 @@ export async function hideBuddeeOffers(
     return {status: 'invalid_order'};
   }
 
-  const offers = [];
+  const offers: Parameters<typeof hideDriverOffers>[2] = [];
   for (const offer of payload.offers as unknown[]) {
+    if (typeof offer === 'object' && offer !== null &&
+        'feed_number' in offer) {
+      const number = feedNumber(offer.feed_number);
+      if (!number) return {status: 'invalid_order'};
+      offers.push({feedNumber: number});
+      continue;
+    }
     if (typeof offer !== 'object' || offer === null ||
         !('order_id' in offer) || typeof offer.order_id !== 'string' ||
         !uuidPattern.test(offer.order_id) ||

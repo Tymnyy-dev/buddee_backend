@@ -46,6 +46,30 @@ ALTER TABLE driver_order_offers
     ADD COLUMN IF NOT EXISTS offer_id uuid NOT NULL DEFAULT gen_random_uuid(),
     ADD COLUMN IF NOT EXISTS hidden boolean NOT NULL DEFAULT false;
 
+-- Stable per-driver number shown as "Заказ №N" in the feed. Issued once,
+-- never renumbered, so a spoken number always names the same offer.
+ALTER TABLE driver_order_offers ADD COLUMN IF NOT EXISTS feed_number integer;
+
+UPDATE driver_order_offers f
+SET feed_number = numbered.n
+FROM (
+    SELECT f2.driver_id, f2.order_id,
+        row_number() OVER (
+            PARTITION BY f2.driver_id ORDER BY o.created_at, o.id
+        ) AS n
+    FROM driver_order_offers f2
+    JOIN orders o ON o.id = f2.order_id
+) numbered
+WHERE f.feed_number IS NULL
+  AND f.driver_id = numbered.driver_id AND f.order_id = numbered.order_id;
+
+ALTER TABLE driver_order_offers ALTER COLUMN feed_number SET NOT NULL;
+ALTER TABLE driver_order_offers DROP CONSTRAINT IF EXISTS driver_order_offers_feed_number_check;
+ALTER TABLE driver_order_offers
+    ADD CONSTRAINT driver_order_offers_feed_number_check CHECK (feed_number > 0);
+CREATE UNIQUE INDEX IF NOT EXISTS driver_order_offers_feed_number_idx
+    ON driver_order_offers (driver_id, feed_number);
+
 -- Preserve already hidden offers when upgrading from server-side expiry.
 DO $$
 BEGIN
