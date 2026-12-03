@@ -299,6 +299,60 @@ test('price and hourly income are read without a currency unit after a marker', 
   assert.equal(values('Не дальше 2 км').price_rub, undefined)
 })
 
+test('zone pairs with "или", nearest-minutes, rate and hour-adjective phrases are extracted', async () => {
+  const { extractParameters } = await import('../dist/assistant/language/parameters.js')
+  const ts = '2025-12-19 23:30:00'
+  const read = text => extractParameters(text, ts)
+  const pair = read('Остаться в зоне 4 или поехать в зону 9?')
+  assert.deepEqual([pair.values.from_zone_id, pair.values.to_zone_id], [4, 9])
+  assert.equal(pair.ambiguous.size > 0 && pair.ambiguous.has('to_zone_id'), false)
+  assert.deepEqual([read('Какая зона лучше, 5 или 8?').values.zone_a_id, read('Какая зона лучше, 5 или 8?').values.zone_b_id], [5, 8])
+  assert.equal(read('Прогноз заказов на ближайшие 60 минут').values.minutes_ahead, 60)
+  assert.equal(read('Ставка 650 ниже или выше рынка?').values.price_rub, 650)
+  assert.equal(read('Как организовать шестичасовую смену?').values.shift_hours, 6)
+})
+
+test('write rules accept one explicit command and reject questions, conditions and doubles', async () => {
+  const { canWrite, isQuestion } = await import('../dist/assistant/language/write-rules.js')
+  const ok = (name, text, args = {}) => assert.equal(canWrite(name, text, args), true, text)
+  const no = (name, text, args = {}) => assert.equal(canWrite(name, text, args), false, text)
+  ok('start_shift', 'Начинаю смену')
+  ok('end_shift', 'Заверши смену')
+  ok('reset_filters', 'Сбрось все фильтры')
+  ok('set_minimum_order_price', 'Не показывай заказы дешевле 300 рублей', { price_rub: 300 })
+  ok('exclude_area', 'Исключи зону 5', { zone_id: 5 })
+  no('start_shift', 'Начинать ли смену?')
+  no('start_shift', 'Если пробок нет, начни смену')
+  no('end_shift', 'Заканчиваю смену или нет')
+  no('end_shift', 'Не закрывай смену')
+  no('start_shift', 'Начни смену и заверши смену')
+  no('set_minimum_order_price', 'Не показывай заказы дешевле', {})
+  no('exclude_area', 'Какие зоны я исключил?', { zone_id: 5 })
+  assert.equal(isQuestion('Какие фильтры сейчас включены'), true)
+  assert.equal(isQuestion('Сколько я заработал'), true)
+  assert.equal(isQuestion('Начни смену'), false)
+})
+
+test('a short ordinal reply picks one of the offered functions and expires', async () => {
+  const { requestChoice, takeChoice, pickOption } = await import('../dist/assistant/language/choice.js')
+  assert.equal(pickOption('Первое', 2), 0)
+  assert.equal(pickOption('давай второй вариант', 2), 1)
+  assert.equal(pickOption('2', 2), 1)
+  assert.equal(pickOption('второе', 1), null)
+  assert.equal(pickOption('покажи второе', 2), null)
+  assert.equal(pickOption('начни смену', 2), null)
+  const context = { pendingChoice: null }
+  const ts = '2025-12-19 23:30:00'
+  requestChoice(context, 'где сейчас заказы', ['get_best_demand_zones', 'get_low_demand_zones', 'extra'], ts)
+  assert.deepEqual(takeChoice(context, 'второе', ts), { name: 'get_low_demand_zones', text: 'где сейчас заказы' })
+  assert.equal(context.pendingChoice, null)
+  requestChoice(context, 'x', ['a', 'b'], ts)
+  assert.equal(takeChoice(context, 'Закрой смену', ts), null)
+  assert.equal(context.pendingChoice, null)
+  requestChoice(context, 'x', ['a', 'b'], ts)
+  assert.equal(takeChoice(context, 'первое', '2025-12-19 23:31:00'), null)
+})
+
 test('confirmation dictionary classifies whole replies only', async () => {
   const { classifyReply } = await import('../dist/assistant/language/confirmation.js')
   for (const text of ['Да', 'да!', ' ДА. ', 'Подтверждаю', 'ага', 'Хорошо,']) assert.equal(classifyReply(text), 'yes', text)

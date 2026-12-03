@@ -170,10 +170,13 @@ export function extractParameters(phrase: string, ts: string) {
   );
   const pair = positions(
     text,
-    `${ZONES}\\s*${QUANTITY}\\s*(?:,\\s*)?(?:или|и|с|на|в)\\s*(?:${ZONES}\\s*)?${QUANTITY}(?![а-я0-9])`,
+    `${ZONES}\\s*${QUANTITY}\\s*(?:,\\s*)?(?:или|и|с|на|в)\\s*(?:в\\s+)?(?:${ZONES}\\s*)?${QUANTITY}(?![а-я0-9])`,
   );
-  if (pair.length === 1) {
-    const [first, second] = pair[0]!.slice(1, 3).map(numberOf) as [
+  const bare = zoneIds.length === 0 && new RegExp(ZONES).test(text)
+    ? positions(text, `${QUANTITY}\\s*(?:,\\s*)?или\\s*(?:в\\s+)?(?:${ZONES}\\s*)?${QUANTITY}(?![а-я0-9])`)
+    : [];
+  if (pair.length === 1 || bare.length === 1) {
+    const [first, second] = (pair[0] ?? bare[0])!.slice(1, 3).map(numberOf) as [
       number,
       number,
     ];
@@ -182,7 +185,7 @@ export function extractParameters(phrase: string, ts: string) {
     add(['zone_b_id'], [second]);
     add(['from_zone_id'], [first]);
     add(['to_zone_id'], [second]);
-  } else if (zoneIds.length === 2 && /сравн|между|лучше/.test(text)) {
+  } else if (zoneIds.length === 2 && /сравн|между|лучше|или/.test(text)) {
     add(['zone_a_id', 'from_zone_id'], [zoneIds[0]!]);
     add(['zone_b_id', 'to_zone_id'], [zoneIds[1]!]);
   }
@@ -194,10 +197,16 @@ export function extractParameters(phrase: string, ts: string) {
     text,
     `(?:в|до)\\s+${ZONES}\\s*${QUANTITY}(?![а-я0-9])`,
   ).map((m) => numberOf(m[1]!));
-  if (routeFrom.length || !Object.hasOwn(values, 'from_zone_id')) {
+  const paired =
+    pair.length === 1 ||
+    bare.length === 1 ||
+    (zoneIds.length === 2 && /сравн|между|лучше|или/.test(text));
+  if (paired) {
+    // from/to уже взяты из пары зон: «в районе 4 или в 9» не маршрут.
+  } else if (routeFrom.length || !Object.hasOwn(values, 'from_zone_id')) {
     add(['from_zone_id'], routeFrom.length ? routeFrom : zoneIds);
   }
-  if (routeTo.length) {
+  if (!paired && routeTo.length) {
     add(['to_zone_id'], routeTo);
   }
 
@@ -209,6 +218,11 @@ export function extractParameters(phrase: string, ts: string) {
       ? {полчаса: 30, 'полтора часа': 90, час: 60, сутки: 1440}[match[3]]!
       : numberOf(match[1]!) * (match[2]!.startsWith('час') ? 60 : 1),
   );
+  durations.push(
+    ...positions(text, `ближайш[а-я]*\\s+${QUANTITY}\\s*${UNIT_DURATION}`).map(
+      (m) => numberOf(m[1]!) * (m[2]!.startsWith('час') ? 60 : 1),
+    ),
+  );
   add(['minutes_ahead', 'arrival_in_minutes'], durations);
   const shift = positions(
     text,
@@ -218,7 +232,9 @@ export function extractParameters(phrase: string, ts: string) {
     ['shift_hours'],
     [
       ...shift.map((m) => numberOf(m[1]!)),
-      ...(/четырехчасов/.test(text) ? [4] : []),
+      ...[...text.matchAll(/(двух|трех|четырех|пяти|шести|семи|восьми)часов/g)].map(
+        (m) => WORDS[m[1]!]!,
+      ),
     ],
   );
   const periods = positions(
@@ -261,7 +277,7 @@ export function extractParameters(phrase: string, ts: string) {
       ['price_rub'],
       positions(
         text,
-        `(?:дешевле|минимум|не меньше|цен[ауы])\\s+${QUANTITY}(?!\\s*(?:км|километр|метр|м(?![а-я])|мин|час|%|зон|район))`,
+        `(?:дешевле|минимум|не меньше|цен[ауы]|став[а-я]*)\\s+${QUANTITY}(?!\\s*(?:км|километр|метр|м(?![а-я])|мин|час|%|зон|район))`,
       ).map((m) => numberOf(m[1]!)),
     );
     add(

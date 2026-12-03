@@ -13,10 +13,17 @@ import {
   takeConfirmation,
 } from './confirmation.js';
 import {planCompound} from './compound.js';
+import {requestChoice, takeChoice} from './choice.js';
 import {recordUtterance} from './metrics.js';
 import {fuse} from './fusion.js';
 import {languageEngine} from './inference.js';
 import {rankSemantic} from './semantic-client.js';
+import {
+  canWrite,
+  FILTER_TOOLS,
+  isQuestion,
+  QUESTION_REPLY,
+} from './write-rules.js';
 
 const EXACT_PHRASES: Record<string, string[]> = {
   get_best_demand_zones: [
@@ -183,66 +190,6 @@ export function selectCandidates(text: string) {
   return candidates;
 }
 
-const WRITE_INTENT: Record<string, RegExp> = {
-  start_shift:
-    /(?:начни|начать|начинаю|начинай|открой|открыть|открываю|запусти|запустить|стартую|стартуй)[^.?!]*(?:смену|работу)/,
-  end_shift:
-    /(?:заверши|завершить|завершаю|закрой|закрыть|закрываю|заканчиваю|закончи|закончить|останови|остановить)[^.?!]*(?:смену|работу)/,
-  set_minimum_order_price:
-    /(?:не показывай|не предлагай|установи|установить|поставь|поставить|зад[а-я]*|фильтруй|фильтровать)[^.?!]*(?:цен[ауые]|дешевле|заказ[а-я]*)/,
-  set_max_pickup_distance:
-    /(?:показывай|установи|ограничь|поставь|не предлагай)[^.?!]*(?:подач[а-я]*|км|километр)/,
-  set_target_hourly_income:
-    /(?:хочу зарабатывать|установи|установить|поставь|поставить|зад[а-я]*)[^.?!]*(?:в час|цел[а-я]* доход)/,
-  exclude_area:
-    /(?:исключи|убери|не предлагай)[^.?!]*(?:зон[а-я]*|район[а-я]*)/,
-  include_area:
-    /(?:верни|включи|разреши|снова показывай)[^.?!]*(?:зон[а-я]*|район[а-я]*)/,
-  reset_filters:
-    /(?:сбрось|сбросить|очисти|сними|убери)[^.?!]*(?:фильтр[а-я]*|ограничени[а-я]*)|покажи заказы без ограничени[а-я]*/,
-};
-function canWrite(name: string, phrase: string, args: Record<string, unknown>) {
-  const text = normalize(phrase);
-  if (
-    !WRITE_INTENT[name]?.test(text) ||
-    /(?:,|[.!]|\sи\s)\s*(?:начни|начать|начинаю|заверши|завершить|закрыть|закончить|законч[иа]|закрой|установи|выстави|исключи|показывай|не предлагай)|\?|\bif\b|(?:^|\s)(?:если|или|можно ли|надо ли|не (?:нач|закр|заверш|устанав|исключ))[а-я\s]/.test(
-      text,
-    )
-  ) {
-    return false;
-  }
-  if (
-    name === 'start_shift' ||
-    name === 'end_shift' ||
-    name === 'reset_filters'
-  ) {
-    return true;
-  }
-  return typeof Object.values(args)[0] === 'number';
-}
-
-const FILTER_TOOLS = new Set([
-  'set_minimum_order_price',
-  'set_max_pickup_distance',
-  'set_target_hourly_income',
-  'exclude_area',
-  'include_area',
-  'reset_filters',
-]);
-const QUESTION_REPLY =
-  'Это вопрос, поэтому я ничего не меняю. Чтобы выполнить действие, скажите команду, например «начни смену».';
-
-/** Распознаёт вопрос по знаку или по вопросительному слову: голосовой ввод приходит без пунктуации. */
-function isQuestion(phrase: string) {
-  const text = normalize(phrase).trim();
-  return (
-    text.includes('?') ||
-    /^(?:а\s+)?(?:какой|какая|какое|какие|каков[а-я]*|сколько|почему|зачем|когда|что|как|где|куда|есть ли)(?:\s|$)|(?:^|\s)ли(?:\s|$)/.test(
-      text,
-    )
-  );
-}
-
 function parseChoice(text: string) {
   try {
     const parsed: unknown = JSON.parse(text);
@@ -354,7 +301,7 @@ function label(name: string) {
 function optionsQuestion(options: string[]) {
   const [first, second] = options;
   return first && second
-    ? `Уточните: «${label(first)}» или «${label(second)}»? Повторите запрос подробнее.`
+    ? `Уточните: «${label(first)}» или «${label(second)}»? Скажите «первое» или «второе», либо повторите запрос подробнее.`
     : CLARIFICATION;
 }
 
@@ -428,7 +375,10 @@ export function createLanguageHandler(run: Generate = generate) {
     ts: string,
     signal: AbortSignal,
   ): Promise<WireReply[]> => {
-    const text = commandText(body.text);
+    // Короткий ответ «первое»/«второе» на вопрос «А или Б?» выбирает функцию
+    // для исходной фразы; любой другой ответ разбирается как новая фраза.
+    const chosen = takeChoice(context, commandText(body.text), ts);
+    const text = chosen ? chosen.text : commandText(body.text);
     const extracted = extractParameters(text, ts);
     const compound = planCompound(text, ts);
     if (compound) {
@@ -448,10 +398,12 @@ export function createLanguageHandler(run: Generate = generate) {
     const matches = single && 'matches' in single ? Number(single.matches) : 0;
     const confident = single && matches >= 2 ? single.tool : undefined;
     // Однозначную лексику без сверки с MiniLM выполняет только режим с моделью.
-    let entry = exact ?? (languageEngine() === 'model' ? confident : undefined);
-    let source: 'exact' | 'lexical' | 'fused' | 'llm' | 'fallback' = exact
-      ? 'exact'
-      : 'lexical';
+    let entry =
+      (chosen ? toolByName(chosen.name) : undefined) ??
+      exact ??
+      (languageEngine() === 'model' ? confident : undefined);
+    let source: 'exact' | 'lexical' | 'fused' | 'llm' | 'fallback' | 'chosen' =
+      chosen ? 'chosen' : exact ? 'exact' : 'lexical';
     let inferenceMs: number | undefined;
     if (!entry && languageEngine() === 'fusion') {
       const semantic = await rankSemantic(text, signal);
@@ -477,6 +429,9 @@ export function createLanguageHandler(run: Generate = generate) {
         recordUtterance(count ? 'clarify' : 'no_candidates', {
           candidates: count,
         });
+        if (fused.options.length > 1) {
+          requestChoice(context, text, fused.options, ts);
+        }
         return [context.message(optionsQuestion(fused.options))];
       }
       entry = chosen;

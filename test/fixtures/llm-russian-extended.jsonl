@@ -1,0 +1,119 @@
+{"id": "ex-001", "text": "Куда сейчас рулить, чтобы было больше вызовов?", "expect": {"name": "get_best_demand_zones", "arguments": {}}}
+{"id": "ex-002", "text": "Топ районов по количеству заказов прямо сейчас", "expect": {"name": "get_best_demand_zones", "arguments": {}}}
+{"id": "ex-003", "text": "В каких зонах города сейчас жарче всего?", "expect": {"name": "get_best_demand_zones", "arguments": {}}}
+{"id": "ex-004", "text": "Что горячего рядом с зоной 10?", "expect": {"name": "get_nearby_hotspots", "arguments": {"zone_id": 10}}}
+{"id": "ex-005", "text": "Есть ли заказы неподалёку от района 10?", "expect": {"name": "get_nearby_hotspots", "arguments": {"zone_id": 10}}}
+{"id": "ex-006", "text": "Какой будет спрос через час?", "expect": {"name": "get_demand_forecast", "arguments": {"minutes_ahead": 60}}}
+{"id": "ex-007", "text": "Прогноз заказов на ближайшие 60 минут", "expect": {"name": "get_demand_forecast", "arguments": {"minutes_ahead": 60}}}
+{"id": "ex-008", "text": "Как дела с заказами в районе 14?", "expect": {"name": "get_area_demand", "arguments": {"zone_id": 14}}}
+{"id": "ex-009", "text": "Что со спросом в зоне 14 сейчас?", "expect": {"name": "get_area_demand", "arguments": {"zone_id": 14}}}
+{"id": "ex-010", "text": "Какая зона лучше, 5 или 8?", "expect": {"name": "compare_areas", "arguments": {"zone_a_id": 5, "zone_b_id": 8}}}
+{"id": "ex-011", "text": "Сравни районы 5 и 8 по числу заказов", "expect": {"name": "compare_areas", "arguments": {"zone_a_id": 5, "zone_b_id": 8}}}
+{"id": "ex-012", "text": "Заказов в городе становится больше?", "expect": {"name": "get_demand_trend", "arguments": {}}}
+{"id": "ex-013", "text": "Спрос сейчас растёт?", "expect": {"name": "get_demand_trend", "arguments": {}}}
+{"id": "ex-014", "text": "Какие районы сейчас мёртвые?", "expect": {"name": "get_low_demand_zones", "arguments": {}}}
+{"id": "ex-015", "text": "Где сейчас нет заказов вообще?", "expect": {"name": "get_low_demand_zones", "arguments": {}}}
+{"id": "ex-016", "text": "Когда ждать пиковый спрос?", "expect": {"name": "get_next_demand_peak", "arguments": {}}}
+{"id": "ex-017", "text": "В какое время ближайший час пик по заказам?", "expect": {"name": "get_next_demand_peak", "arguments": {}}}
+{"id": "ex-018", "text": "Куда обычно просят отвезти?", "expect": {"name": "get_popular_destinations", "arguments": {}}}
+{"id": "ex-019", "text": "Какие направления сейчас самые популярные?", "expect": {"name": "get_popular_destinations", "arguments": {}}}
+{"id": "ex-020", "text": "Как вчера работала зона 7 по заказам?", "expect": {"name": "get_area_activity_history", "arguments": {"zone_id": 7}}}
+{"id": "ex-021", "text": "Покажи историю активности района 7", "expect": {"name": "get_area_activity_history", "arguments": {"zone_id": 7}}}
+{"id": "ex-022", "text": "Какую ставку предложить за заказ 31?", "expect": {"name": "get_recommended_price", "arguments": {"order_id": 31}}}
+{"id": "ex-023", "text": "Подскажи цену для заказа 31", "expect": {"name": "get_recommended_price", "arguments": {"order_id": 31}}}
+{"id": "ex-024", "text": "Какая минимальная цена для заказа 12?", "expect": {"name": "get_minimum_price", "arguments": {"order_id": 12}}}
+{"id": "ex-025", "text": "Дешевле скольки заказ 12 не брать?", "expect": {"name": "get_minimum_price", "arguments": {"order_id": 12}}}
+{"id": "ex-026", "text": "Какая будет прибыль с заказа 44?", "expect": {"name": "calculate_trip_profit", "arguments": {"order_id": 44}}}
+{"id": "ex-027", "text": "Сколько чистыми получу за заказ 44?", "expect": {"name": "calculate_trip_profit", "arguments": {"order_id": 44}}}
+{"id": "ex-028", "text": "Сколько в час получится на заказе 20?", "expect": {"name": "calculate_hourly_income", "arguments": {"order_id": 20}}}
+{"id": "ex-029", "text": "Какая почасовая доходность у заказа 20?", "expect": {"name": "calculate_hourly_income", "arguments": {"order_id": 20}}}
+{"id": "ex-030", "text": "Заказ 9 выгодный?", "expect": {"name": "evaluate_order", "arguments": {"order_id": 9}}}
+{"id": "ex-031", "text": "Стоит ли заказ 9 моего времени?", "expect": {"name": "evaluate_order", "arguments": {"order_id": 9}}}
+{"id": "ex-032", "text": "Сколько обычно платят за поездки как заказ 18?", "expect": {"name": "get_market_price", "arguments": {"order_id": 18}}}
+{"id": "ex-033", "text": "Какая рыночная цена у заказа 18?", "expect": {"name": "get_market_price", "arguments": {"order_id": 18}}}
+{"id": "ex-034", "text": "В каком диапазоне цены у таких же поездок, как заказ 18?", "expect": {"name": "get_price_range", "arguments": {"order_id": 18}}}
+{"id": "ex-035", "text": "Какой нижний и верхний предел цены у заказа 18?", "expect": {"name": "get_price_range", "arguments": {"order_id": 18}}}
+{"id": "ex-036", "text": "Сколько рублей за километр в заказе 25?", "expect": {"name": "get_price_per_km", "arguments": {"order_id": 25}}}
+{"id": "ex-037", "text": "Какая стоимость километра по заказу 25?", "expect": {"name": "get_price_per_km", "arguments": {"order_id": 25}}}
+{"id": "ex-038", "text": "Сколько мне обойдётся подача к заказу 25?", "expect": {"name": "get_pickup_cost", "arguments": {"order_id": 25}}}
+{"id": "ex-039", "text": "Какие расходы на подачу заказа 25?", "expect": {"name": "get_pickup_cost", "arguments": {"order_id": 25}}}
+{"id": "ex-040", "text": "Что делать со ставкой 500 за заказ 14, поднять или опустить?", "expect": {"name": "get_price_strategy", "arguments": {"order_id": 14, "price_rub": 500}}}
+{"id": "ex-041", "text": "Какая тактика по цене 500 рублей для заказа 14?", "expect": {"name": "get_price_strategy", "arguments": {"order_id": 14, "price_rub": 500}}}
+{"id": "ex-042", "text": "Моя цена 650 рублей конкурентная?", "expect": {"name": "get_price_competitiveness", "arguments": {"price_rub": 650}}}
+{"id": "ex-043", "text": "Ставка 650 ниже или выше рынка?", "expect": {"name": "get_price_competitiveness", "arguments": {"price_rub": 650}}}
+{"id": "ex-044", "text": "Дай мою статистику за сегодня", "expect": {"name": "get_driver_statistics", "arguments": {}}}
+{"id": "ex-045", "text": "Сколько поездок я сделал и сколько выручил?", "expect": {"name": "get_driver_statistics", "arguments": {}}}
+{"id": "ex-046", "text": "Сколько заработал за день?", "expect": {"name": "get_today_income", "arguments": {}}}
+{"id": "ex-047", "text": "Какой у меня доход на данный момент?", "expect": {"name": "get_today_income", "arguments": {}}}
+{"id": "ex-048", "text": "Какой в среднем у меня заказ по цене?", "expect": {"name": "get_average_order_price", "arguments": {}}}
+{"id": "ex-049", "text": "Мой средний чек сегодня?", "expect": {"name": "get_average_order_price", "arguments": {}}}
+{"id": "ex-050", "text": "Сколько получается в час?", "expect": {"name": "get_income_per_hour", "arguments": {}}}
+{"id": "ex-051", "text": "Какая у меня часовая выручка?", "expect": {"name": "get_income_per_hour", "arguments": {}}}
+{"id": "ex-052", "text": "Сколько не хватает до 7000 рублей за день?", "expect": {"name": "get_daily_goal_progress", "arguments": {"goal_rub": 7000}}}
+{"id": "ex-053", "text": "Как я иду к цели в 7000 рублей?", "expect": {"name": "get_daily_goal_progress", "arguments": {"goal_rub": 7000}}}
+{"id": "ex-054", "text": "Я сегодня лучше работаю, чем вчера?", "expect": {"name": "compare_driver_performance", "arguments": {}}}
+{"id": "ex-055", "text": "Сравни мой день с вчерашним", "expect": {"name": "compare_driver_performance", "arguments": {}}}
+{"id": "ex-056", "text": "Итоги смены, пожалуйста", "expect": {"name": "get_shift_summary", "arguments": {}}}
+{"id": "ex-057", "text": "Как прошла моя смена, сколько заработал?", "expect": {"name": "get_shift_summary", "arguments": {}}}
+{"id": "ex-058", "text": "Какая подача лучше по доходности?", "expect": {"name": "get_optimal_pickup_distance", "arguments": {}}}
+{"id": "ex-059", "text": "Насколько далеко выгодно брать подачу?", "expect": {"name": "get_optimal_pickup_distance", "arguments": {}}}
+{"id": "ex-060", "text": "Какие поездки выгоднее по длине?", "expect": {"name": "get_optimal_trip_distance", "arguments": {}}}
+{"id": "ex-061", "text": "Лучше ли длинные поездки коротких?", "expect": {"name": "get_optimal_trip_distance", "arguments": {}}}
+{"id": "ex-062", "text": "Какие типы заказов самые доходные?", "expect": {"name": "get_best_order_types", "arguments": {}}}
+{"id": "ex-063", "text": "Что выгоднее брать по подаче и длине?", "expect": {"name": "get_best_order_types", "arguments": {}}}
+{"id": "ex-064", "text": "Не показывай мне заказы дешевле 350 рублей", "expect": {"name": "set_minimum_order_price", "arguments": {"price_rub": 350}}}
+{"id": "ex-065", "text": "Минимальная цена заказа 350", "expect": {"name": "set_minimum_order_price", "arguments": {"price_rub": 350}}}
+{"id": "ex-066", "text": "Подача максимум три километра", "expect": {"name": "set_max_pickup_distance", "arguments": {"distance_m": 3000}}}
+{"id": "ex-067", "text": "Не показывай подачу дальше 3000 метров", "expect": {"name": "set_max_pickup_distance", "arguments": {"distance_m": 3000}}}
+{"id": "ex-068", "text": "Хочу получать 900 рублей в час", "expect": {"name": "set_target_hourly_income", "arguments": {"income_rub": 900}}}
+{"id": "ex-069", "text": "Мой целевой доход 900 рублей в час", "expect": {"name": "set_target_hourly_income", "arguments": {"income_rub": 900}}}
+{"id": "ex-070", "text": "Исключи район 22", "expect": {"name": "exclude_area", "arguments": {"zone_id": 22}}}
+{"id": "ex-071", "text": "Не отправляй меня в зону 22", "expect": {"name": "exclude_area", "arguments": {"zone_id": 22}}}
+{"id": "ex-072", "text": "Верни район 22", "expect": {"name": "include_area", "arguments": {"zone_id": 22}}}
+{"id": "ex-073", "text": "Снова разреши зону 22", "expect": {"name": "include_area", "arguments": {"zone_id": 22}}}
+{"id": "ex-074", "text": "Сбрось фильтры", "expect": {"name": "reset_filters", "arguments": {}}}
+{"id": "ex-075", "text": "Убери все ограничения на заказы", "expect": {"name": "reset_filters", "arguments": {}}}
+{"id": "ex-076", "text": "Какие фильтры у меня сейчас стоят?", "expect": {"name": "get_filters", "arguments": {}}}
+{"id": "ex-077", "text": "Покажи текущие ограничения", "expect": {"name": "get_filters", "arguments": {}}}
+{"id": "ex-078", "text": "Покажи тепловую карту", "expect": {"name": "show_demand_heatmap", "arguments": {}}}
+{"id": "ex-079", "text": "Открой карту спроса", "expect": {"name": "show_demand_heatmap", "arguments": {}}}
+{"id": "ex-080", "text": "Покажи прибыльные районы", "expect": {"name": "show_profitable_zones", "arguments": {}}}
+{"id": "ex-081", "text": "Выдели на карте выгодные зоны", "expect": {"name": "show_profitable_zones", "arguments": {}}}
+{"id": "ex-082", "text": "Выхожу на линию, начинаю смену", "expect": {"name": "start_shift", "arguments": {}}}
+{"id": "ex-083", "text": "Открой мне смену", "expect": {"name": "start_shift", "arguments": {}}}
+{"id": "ex-084", "text": "Завершаю смену", "expect": {"name": "end_shift", "arguments": {}}}
+{"id": "ex-085", "text": "Закрой смену, я закончил", "expect": {"name": "end_shift", "arguments": {}}}
+{"id": "ex-086", "text": "Мне пора заканчивать?", "expect": {"name": "get_shift_end_recommendation", "arguments": {}}}
+{"id": "ex-087", "text": "Ещё поработать или уже домой?", "expect": {"name": "get_shift_end_recommendation", "arguments": {}}}
+{"id": "ex-088", "text": "Куда переехать из зоны 6?", "expect": {"name": "get_relocation_recommendation", "arguments": {"from_zone_id": 6}}}
+{"id": "ex-089", "text": "Куда лучше перебраться из района 6?", "expect": {"name": "get_relocation_recommendation", "arguments": {"from_zone_id": 6}}}
+{"id": "ex-090", "text": "Остаться в зоне 4 или поехать в зону 9?", "expect": {"name": "evaluate_stay_vs_move", "arguments": {"from_zone_id": 4, "to_zone_id": 9}}}
+{"id": "ex-091", "text": "Что выгоднее: ждать в районе 4 или в 9?", "expect": {"name": "evaluate_stay_vs_move", "arguments": {"from_zone_id": 4, "to_zone_id": 9}}}
+{"id": "ex-092", "text": "Где ближайший выгодный район к зоне 13?", "expect": {"name": "get_nearest_profitable_zone", "arguments": {"from_zone_id": 13}}}
+{"id": "ex-093", "text": "Какая прибыльная зона рядом с районом 13?", "expect": {"name": "get_nearest_profitable_zone", "arguments": {"from_zone_id": 13}}}
+{"id": "ex-094", "text": "Сколько стоит переехать на 4 километра?", "expect": {"name": "calculate_relocation_cost", "arguments": {"distance_m": 4000}}}
+{"id": "ex-095", "text": "Окупится ли переезд на 4000 метров?", "expect": {"name": "calculate_relocation_cost", "arguments": {"distance_m": 4000}}}
+{"id": "ex-096", "text": "Где лучше подождать заказ рядом с зоной 11?", "expect": {"name": "get_optimal_waiting_location", "arguments": {"from_zone_id": 11}}}
+{"id": "ex-097", "text": "Подскажи место ожидания около района 11", "expect": {"name": "get_optimal_waiting_location", "arguments": {"from_zone_id": 11}}}
+{"id": "ex-098", "text": "За сколько доеду из зоны 3 в зону 16?", "expect": {"name": "get_zone_accessibility", "arguments": {"from_zone_id": 3, "to_zone_id": 16}}}
+{"id": "ex-099", "text": "Сколько ехать от района 3 до района 16?", "expect": {"name": "get_zone_accessibility", "arguments": {"from_zone_id": 3, "to_zone_id": 16}}}
+{"id": "ex-100", "text": "Когда лучше выйти на смену?", "expect": {"name": "get_best_shift_time", "arguments": {}}}
+{"id": "ex-101", "text": "Во сколько начать работу завтра?", "expect": {"name": "get_best_shift_time", "arguments": {}}}
+{"id": "ex-102", "text": "С какой зоны лучше начать смену?", "expect": {"name": "get_best_shift_start_area", "arguments": {}}}
+{"id": "ex-103", "text": "Откуда начинать работу?", "expect": {"name": "get_best_shift_start_area", "arguments": {}}}
+{"id": "ex-104", "text": "Составь план смены на 6 часов", "expect": {"name": "get_shift_plan", "arguments": {"shift_hours": 6}}}
+{"id": "ex-105", "text": "Как организовать шестичасовую смену?", "expect": {"name": "get_shift_plan", "arguments": {"shift_hours": 6}}}
+{"id": "ex-106", "text": "Когда сделать перерыв?", "expect": {"name": "get_best_break_time", "arguments": {}}}
+{"id": "ex-107", "text": "Во сколько лучше пообедать?", "expect": {"name": "get_best_break_time", "arguments": {}}}
+{"id": "ex-108", "text": "В какие часы лучше работать?", "expect": {"name": "get_best_working_hours", "arguments": {}}}
+{"id": "ex-109", "text": "Когда больше всего заказов в течение дня?", "expect": {"name": "get_best_working_hours", "arguments": {}}}
+{"id": "ex-110", "text": "Что выгоднее, утро или вечер?", "expect": {"name": "compare_shift_periods", "arguments": {}}}
+{"id": "ex-111", "text": "Сравни работу утром и вечером", "expect": {"name": "compare_shift_periods", "arguments": {}}}
+{"id": "ex-112", "text": "Составь график на неделю", "expect": {"name": "get_work_schedule", "arguments": {}}}
+{"id": "ex-113", "text": "Расписание смен на семь дней", "expect": {"name": "get_work_schedule", "arguments": {}}}
+{"id": "ex-114", "text": "В какие дни недели лучше выходить?", "expect": {"name": "get_best_working_days", "arguments": {}}}
+{"id": "ex-115", "text": "Какие дни самые доходные?", "expect": {"name": "get_best_working_days", "arguments": {}}}
+{"id": "ex-116", "text": "Стоит ли ехать в район 19?", "expect": {"name": "get_destination_score", "arguments": {"zone_id": 19}}}
+{"id": "ex-117", "text": "Оцени зону 19 как место назначения", "expect": {"name": "get_destination_score", "arguments": {"zone_id": 19}}}
+{"id": "ex-118", "text": "Что со спросом будет в зоне 8, когда приеду через 25 минут?", "expect": {"name": "get_destination_demand_forecast", "arguments": {"zone_id": 8, "arrival_in_minutes": 25}}}
+{"id": "ex-119", "text": "Будут ли заказы в районе 8 через 25 минут?", "expect": {"name": "get_destination_demand_forecast", "arguments": {"zone_id": 8, "arrival_in_minutes": 25}}}

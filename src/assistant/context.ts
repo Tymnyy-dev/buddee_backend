@@ -1,6 +1,7 @@
 import type {EconomicsSettings} from '../pricing/model.js';
 import {parseTs} from './input.js';
 import type {Filters, Order} from './input.js';
+import type {PendingChoice} from './language/choice.js';
 import type {PendingConfirmation} from './language/confirmation.js';
 
 /** Assistant response frame. The object type is assignable to a JSON record. */
@@ -27,6 +28,7 @@ export class AssistantContext {
   notification: {order: Order; expiresAt: number} | null = null;
   lastRecommended: number | null = null;
   pendingConfirmation: PendingConfirmation | null = null;
+  pendingChoice: PendingChoice | null = null;
   readonly decisions = new Set<number>();
   readonly announced = new Set<number>();
   readonly commandIds = new Set<string>();
@@ -45,6 +47,7 @@ export class AssistantContext {
     this.notification = null;
     this.lastRecommended = null;
     this.pendingConfirmation = null;
+    this.pendingChoice = null;
     this.decisions.clear();
     this.announced.clear();
     this.commandIds.clear();
