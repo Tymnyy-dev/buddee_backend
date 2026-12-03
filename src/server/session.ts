@@ -51,6 +51,7 @@ export function startSession(
   snapshot: (() => Promise<ServerMessage>) | undefined,
   receiveMessage: (payload: RawData, binary: boolean) => Promise<void>,
   ready?: ServerMessage,
+  options: {concurrent?: boolean; maxPending?: number} = {},
 ) {
   let alive = true;
   let pending = 0;
@@ -101,7 +102,7 @@ export function startSession(
   ws.on('error', (error) => console.error('WebSocket error:', error.message));
   ws.on('close', () => sessions.delete(session));
   ws.on('message', (payload, binary) => {
-    if (binary ? pendingBinary >= 128 : pending >= 16) {
+    if (binary ? pendingBinary >= 128 : pending >= (options.maxPending ?? 16)) {
       ws.close(1008, 'Too many pending commands');
       return;
     }
@@ -110,19 +111,28 @@ export function startSession(
     } else {
       pending += 1;
     }
-    commands = commands
-      .then(async () => {
-        if (ws.readyState === WebSocket.OPEN) {
-          await receiveMessage(payload, binary);
-        }
-      })
-      .finally(() => {
-        if (binary) {
-          pendingBinary -= 1;
-        } else {
-          pending -= 1;
-        }
-      });
+    const run = async () => {
+      if (ws.readyState === WebSocket.OPEN) {
+        await receiveMessage(payload, binary);
+      }
+    };
+    // Обычное соединение обрабатывает команды по очереди. Сервисное ведёт
+    // собственные очереди по водителям и вызывает обработчик сразу.
+    const task = options.concurrent
+      ? run().catch((error) =>
+          console.error(
+            'WebSocket command failed:',
+            error instanceof Error ? error.message : error,
+          ),
+        )
+      : (commands = commands.then(run));
+    void task.finally(() => {
+      if (binary) {
+        pendingBinary -= 1;
+      } else {
+        pending -= 1;
+      }
+    });
   });
   if (ready) {
     send(ws, ready);

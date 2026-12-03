@@ -28,6 +28,16 @@ if (dashboardToken && !/^[A-Za-z0-9_-]{24,}$/.test(dashboardToken)) {
     'DASHBOARD_TOKEN must contain at least 24 URL-safe characters',
   );
 }
+const serviceToken = process.env.SERVICE_TOKEN;
+if (serviceToken && !/^[A-Za-z0-9_-]{24,}$/.test(serviceToken)) {
+  throw new Error('SERVICE_TOKEN must contain at least 24 URL-safe characters');
+}
+if (serviceToken && serviceToken === dashboardToken) {
+  throw new Error('SERVICE_TOKEN must differ from DASHBOARD_TOKEN');
+}
+const serviceKey = serviceToken
+  ? Buffer.from(digest(serviceToken), 'hex')
+  : undefined;
 const dashboardKey = dashboardToken
   ? Buffer.from(digest(dashboardToken), 'hex')
   : undefined;
@@ -57,6 +67,10 @@ for (const entry of configuredActors as unknown[]) {
   credentials.set(key, {id, role});
 }
 
+if (serviceKey && credentials.has(serviceKey.toString('hex'))) {
+  throw new Error('SERVICE_TOKEN must differ from every driver token');
+}
+
 /** Checks whether a device account is configured. */
 export function configuredDriver(id: string) {
   return driverIds.has(id);
@@ -84,6 +98,19 @@ export function authenticate(authorization: string | undefined) {
   if (timingSafeEqual(expected, Buffer.from(signature, 'hex'))) {
     return {id, role: 'driver', historical: true} satisfies Actor;
   }
+}
+
+/**
+ * Проверяет общий сервисный токен в заголовке `Authorization`. Он даёт доступ
+ * от имени любого водителя, поэтому принимается только из заголовка.
+ */
+export function serviceAuthorized(authorization: string | undefined) {
+  const token = /^Bearer ([A-Za-z0-9_-]+)$/i.exec(authorization ?? '')?.[1];
+  return (
+    serviceKey !== undefined &&
+    token !== undefined &&
+    timingSafeEqual(Buffer.from(digest(token), 'hex'), serviceKey)
+  );
 }
 
 /** Checks the supplied token against the dashboard credential. */

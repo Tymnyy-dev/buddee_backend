@@ -6,7 +6,7 @@ import {warmUpLanguage} from './assistant/language/inference.js';
 import {warmUpSpeech} from './assistant/speech/transcribe.js';
 import {driveeOriginAllowed, startAssistantSocket} from './assistant/socket.js';
 import type {Actor} from './domain/request.js';
-import {authenticate} from './server/auth.js';
+import {authenticate, serviceAuthorized} from './server/auth.js';
 import {startDashboard} from './server/dashboard.js';
 import {handleHttp} from './server/http.js';
 import {
@@ -75,6 +75,20 @@ server.on('upgrade', (request, socket, head) => {
       protocols[0] === replayProtocol) {
     if (request.headers.origin === undefined || originAllowed) {
       driveeWss.handleUpgrade(request, socket, head, startReplaySocket);
+    } else {
+      socket.end(
+        'HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n',
+      );
+    }
+    return;
+  }
+
+  if (request.url === '/ws/shift' && serviceAuthorized(authorization)) {
+    // Общий токен действует от имени любого водителя: браузерам он не нужен.
+    if (request.headers.origin === undefined && protocols.length === 0) {
+      driveeWss.handleUpgrade(request, socket, head, (ws) =>
+        startAssistantSocket(ws, undefined, {service: true}),
+      );
     } else {
       socket.end(
         'HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n',
